@@ -22,7 +22,8 @@ const element = {
 };
 
 const THREE = await import("three");
-const { createControls, wheelPixels } = await import("@/components/amaze-ball/controls");
+const await_controls = await import("@/components/amaze-ball/controls");
+const { createControls, wheelPixels } = await_controls;
 
 let failures = 0;
 function check(name, fn) {
@@ -95,6 +96,18 @@ check("Shift and scroll twists, for the browsers that never report a twist", () 
   wheel({ deltaY: 50, shiftKey: true });
   assert.ok(Math.abs(s.top().x) > 0.1);
   assert.ok(Math.abs(s.front().z - 1) < 1e-9);
+});
+
+check("one enormous scroll turns the sphere a little, the right way, never backwards", () => {
+  // A page-at-a-time wheel notch, or events a busy browser ran together.
+  const { MAX_WHEEL_TURN } = await_controls;
+  for (const event of [{ deltaY: 5000 }, { deltaY: 3, deltaMode: 2 }]) {
+    const s = setup();
+    wheel(event);
+    const turned = s.target.angleTo(new THREE.Quaternion());
+    assert.ok(turned <= MAX_WHEEL_TURN + 1e-9, `turned ${turned.toFixed(3)} rad in one event`);
+    assert.ok(s.front().y > 0, "the right way: fingers up, front up");
+  }
 });
 
 check("a pinch is refused and turns nothing", () => {

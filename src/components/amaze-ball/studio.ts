@@ -34,8 +34,10 @@ function feather(width: number, height: number, softness: number): THREE.CanvasT
         const t = Math.min(1, Math.min(dx, dy) / softness);
         const v = Math.round(255 * t * t * (3 - 2 * t));
         const i = (y * w + x) * 4;
-        image.data[i] = image.data[i + 1] = image.data[i + 2] = 255;
-        image.data[i + 3] = v;
+        // An alpha map is read from its green channel, not its alpha: with
+        // the fade only in alpha, every panel came out hard-edged.
+        image.data[i] = image.data[i + 1] = image.data[i + 2] = v;
+        image.data[i + 3] = 255;
       }
     }
     g.putImageData(image, 0, 0);
@@ -50,11 +52,11 @@ type Panel = { size: [number, number]; at: [number, number, number]; power: numb
 const PANELS: Panel[] = [
   // The key: a large softbox above and a little in front, to the left, where
   // the shadow-casting light is.
-  { size: [7.5, 5.5], at: [-3, 8.5, 3.5], power: 7, soft: 0.28 },
+  { size: [7.5, 5.5], at: [-3, 8.5, 3.5], power: 8.5, soft: 0.28 },
   // Two strips raking from the sides and a little behind: the long bright
   // edges down the shell that say "clear and round".
-  { size: [1.6, 8], at: [-8.5, 1.2, -2], power: 6.5, soft: 0.35 },
-  { size: [1.6, 8], at: [8.5, 1.8, -3], power: 4.5, soft: 0.35 },
+  { size: [1.6, 8], at: [-8.5, 1.2, -2], power: 8, soft: 0.35 },
+  { size: [1.6, 8], at: [8.5, 1.8, -3], power: 5.5, soft: 0.35 },
 ];
 
 /**

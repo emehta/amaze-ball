@@ -171,8 +171,12 @@ export function createSound(): Sound {
     noise.start();
   };
 
+  // Sources started on a suspended context wait, then all play at once when
+  // it resumes: a drop from long ago heard on the next click.
+  const running = () => context !== null && context.state === "running";
+
   const play = (buffer: AudioBuffer, level: number, when: number, brightness: number) => {
-    if (!context || !master) return;
+    if (!context || !master || !running()) return;
     const source = context.createBufferSource();
     source.buffer = buffer;
     source.playbackRate.value = 0.94 + jitter() * 0.12;
@@ -204,7 +208,7 @@ export function createSound(): Sound {
       tone.frequency.setTargetAtTime(200 + l * 700, now, 0.08);
     },
     knock(level) {
-      if (!context || knocks.length === 0 || !(level > 0)) return;
+      if (!context || knocks.length === 0 || !(level > 0) || !running()) return;
       const now = context.currentTime;
       // Two knocks closer than this are one knock heard twice.
       if (now - lastKnock < 0.03) return;
@@ -213,7 +217,7 @@ export function createSound(): Sound {
       play(knocks[Math.floor(jitter() * knocks.length)], 0.06 + 0.5 * Math.pow(l, 1.4), now, l);
     },
     drop() {
-      if (!context || !clonk || knocks.length === 0) return;
+      if (!context || !clonk || knocks.length === 0 || !running()) return;
       const now = context.currentTime;
       // Down it goes, then two small settles as it comes to rest.
       play(clonk, 0.6, now, 0.7);

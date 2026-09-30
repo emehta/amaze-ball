@@ -194,8 +194,6 @@ function substep(ball: Ball, course: Course, forces: Forces, h: number, report: 
     push = addScaled(push, inward, g * press * 1.5);
   }
 
-  // A step's worth of gravity (and a little over) is resting, not striking.
-  const rest = Math.max(REST_SPEED, 1.5 * length(push) * ROLLING * h);
   v = addScaled(v, push, ROLLING * h);
   v = scale(v, Math.exp(-DAMPING * h));
   const sp = length(v);
@@ -210,7 +208,7 @@ function substep(ball: Ball, course: Course, forces: Forces, h: number, report: 
   for (let k = 0; k < pieces; k++) {
     u = normalize(addScaled(u, v, h / pieces));
     v = scale(normalize(tangent(v, u)), length(v));
-    ({ u, v } = collide(course, u, v, report, rest));
+    ({ u, v } = collide(course, u, v, report, push, h));
   }
 
   ball.u = u;
@@ -222,7 +220,7 @@ function substep(ball: Ball, course: Course, forces: Forces, h: number, report: 
 }
 
 /** Push the ball out of any wall it overlaps and bounce it off. */
-function collide(course: Course, u: V3, v: V3, report: StepReport, rest: number): Ball {
+function collide(course: Course, u: V3, v: V3, report: StepReport, push: V3, h: number): Ball {
   // Twice, so a ball wedged in a corner settles against both walls.
   const limit = course.ball + course.wall;
   for (let pass = 0; pass < 2; pass++) {
@@ -238,6 +236,10 @@ function collide(course: Course, u: V3, v: V3, report: StepReport, rest: number)
       const depth = limit - d;
       u = normalize(addScaled(scale(u, Math.cos(depth)), away, Math.sin(depth)));
       const into = dot(v, away);
+      // What one step of the push into this wall adds, and a little over, is
+      // resting on it. Only the push into the wall counts: gravity along the
+      // wall, or a slow frame, must not turn a real knock into a rest.
+      const rest = Math.max(REST_SPEED, 1.5 * Math.max(0, -dot(push, away)) * ROLLING * h);
       if (into < 0 && -into <= rest) {
         v = addScaled(v, away, -into);
       } else if (into < 0) {

@@ -314,6 +314,24 @@ check("a ball thrown at a wall knocks once, and a still one makes no sound", () 
   assert.deepEqual(still, { knocks: 0, loudestRoll: 0 });
 });
 
+check("a gentle knock is heard on a slow frame, with gravity along the wall", () => {
+  // Found in review: the resting threshold grew with all of gravity, not
+  // just its push into the wall, so at 30 fps soft knocks went unheard.
+  const course = buildCourse(generateMaze(4, 11));
+  let heard = 0;
+  let tried = 0;
+  for (const { spot, toward } of besideWalls(course, 8)) {
+    const start = V.normalize(V.addScaled(spot, toward, 0.04));
+    const along = V.normalize(V.cross(toward, start));
+    for (const dt of [1 / 60, 1 / 30]) {
+      const ball = { u: start, v: V.scale(V.normalize(V.tangent(V.scale(toward, -1), start)), 0.45) };
+      tried++;
+      if (listen(course, ball, { gravity: V.scale(along, GRAVITY), omega: [0, 0, 0], alpha: [0, 0, 0] }, 0.3, dt).knocks > 0) heard++;
+    }
+  }
+  assert.equal(heard, tried, `${tried - heard} of ${tried} gentle knocks went unheard`);
+});
+
 check("a knock is as loud as it is hard, and soft ones are not heard", () => {
   assert.equal(knockLevel(0), 0);
   assert.equal(knockLevel(0.15), 0);

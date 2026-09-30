@@ -52,6 +52,8 @@ export type Game = {
 
 /** How quickly the sphere follows the hand: a time constant, in seconds. */
 const FOLLOW = 0.045;
+/** The furthest the hand may lead the sphere, in radians: well short of half a turn. */
+const MAX_LEAD = 2;
 const CAMERA_TILT = THREE.MathUtils.degToRad(12);
 /**
  * Room kept clear of the sphere for the title and clock above it and the
@@ -151,6 +153,7 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
 
   const orientation = new THREE.Quaternion();
   const target = new THREE.Quaternion();
+  const lead = new THREE.Quaternion();
   const previous = new THREE.Quaternion();
   const omega = new THREE.Vector3();
   const omegaBefore = new THREE.Vector3();
@@ -194,8 +197,10 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     camera,
     target,
     sphere: sphereOnScreen,
-    onGrab() {
-      sound.wake();
+    onGrab(activates) {
+      // A scroll or a trackpad twist is not a gesture a browser starts sound
+      // on; waking on one only makes a context that waits, suspended.
+      if (activates) sound.wake();
       if (phase === "ready" && build) {
         phase = "playing";
         started = performance.now();
@@ -304,6 +309,10 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     if (!build || !ball) return;
 
     controls.update(dt);
+    // The sphere eases toward where the hand has put it by the shortest way
+    // round, so it must never be asked to be more than half a turn ahead,
+    // or it would go the other way.
+    if (orientation.angleTo(target) > MAX_LEAD) target.copy(lead.copy(orientation).rotateTowards(target, MAX_LEAD));
     previous.copy(orientation);
     orientation.slerp(target, 1 - Math.exp(-dt / FOLLOW));
     sphere.quaternion.copy(orientation);

@@ -55,6 +55,8 @@ const KEY_RATE = 1.9;
 const SPIN_DECAY = 5;
 /** Fastest a throw may leave the sphere turning, radians per second. */
 const MAX_SPIN = 12;
+/** The most one wheel event may turn the sphere, in radians. */
+export const MAX_WHEEL_TURN = 0.45;
 
 export function createControls({ element, camera, target, sphere, onGrab }: ControlOptions): Controls {
   const pointers = new Map<number, { x: number; y: number }>();
@@ -208,14 +210,16 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
     if (event.shiftKey) {
       // Shift turns a vertical scroll sideways on some systems: take whichever came.
       const amount = Math.abs(x) > Math.abs(y) ? x : y;
-      twist(amount / r, 0);
+      twist(Math.sign(amount) * Math.min(MAX_WHEEL_TURN, Math.abs(amount) / r), 0);
     } else {
       // The surface follows the fingers: the same turn as dragging the
       // middle of the sphere by the scroll's distance, the other way.
       const mx = -x;
       const my = -y;
       const length = Math.hypot(mx, my);
-      turn(new THREE.Vector3(my / length, mx / length, 0), length / r, 0);
+      // A notch of a page-at-a-time wheel, or events a busy browser has run
+      // together, can be hundreds of pixels at once: cap the turn per event.
+      turn(new THREE.Vector3(my / length, mx / length, 0), Math.min(MAX_WHEEL_TURN, length / r), 0);
     }
     onGrab(false);
   };
