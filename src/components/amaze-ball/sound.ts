@@ -19,6 +19,8 @@
  */
 export type Sound = {
   wake(): void;
+  /** Whether sound is waiting for a click or tap before the browser lets it play. */
+  locked(): boolean;
   setMuted(muted: boolean): void;
   /** Loudness of the roll, from 0 (silent) to 1. */
   roll(level: number): void;
@@ -186,6 +188,9 @@ export function createSound(): Sound {
 
   return {
     wake,
+    locked() {
+      return !context || context.state !== "running";
+    },
     setMuted(value) {
       muted = value;
       if (context && master) master.gain.setTargetAtTime(value ? 0 : VOLUME, context.currentTime, 0.02);

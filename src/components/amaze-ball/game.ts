@@ -44,6 +44,12 @@ export type GameEvents = {
   onSolved(): void;
   /** Whether the ball sits over the hole with the hole facing down. */
   onHoleHint(show: boolean): void;
+  /**
+   * Whether the sound is on but still silent, because the sphere has only
+   * been scrolled or twisted, and a browser starts sound only on a click,
+   * a tap or a key.
+   */
+  onSoundLocked(locked: boolean): void;
   /** Once a frame while the clock runs: seconds since the start. */
   onTick(seconds: number): void;
 };
@@ -175,6 +181,9 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   let lastTime = 0;
   let disposed = false;
   let visible = true;
+  let muted = false;
+  let lockedSince = 0;
+  let lockShown = false;
 
   const sound: Sound = createSound();
 
@@ -429,6 +438,16 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     const gravity = temp.copy(gravityWorld).applyQuaternion(inverse);
     const { course, d } = build;
 
+    // Sound on, the game begun, and still no sound after a moment: say why.
+    const locked = !muted && phase !== "ready" && sound.locked();
+    if (!locked) lockedSince = 0;
+    else if (!lockedSince) lockedSince = time;
+    const showLock = locked && time - lockedSince > 1200;
+    if (showLock !== lockShown) {
+      lockShown = showLock;
+      events.onSoundLocked(showLock);
+    }
+
     if (phase === "ready") {
       const u = ball.u;
       build.ballMesh.position.set(u[0], u[1], u[2]).multiplyScalar(radial);
@@ -547,8 +566,9 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   return {
     load,
     restart,
-    setMuted(muted) {
-      sound.setMuted(muted);
+    setMuted(value) {
+      muted = value;
+      sound.setMuted(value);
     },
     dispose() {
       if (disposed) return;

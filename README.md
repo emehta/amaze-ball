@@ -7,12 +7,22 @@ Played at [eshaanm.net/projects/amaze-ball](https://eshaanm.net/projects/amaze-b
 
 ## Playing it
 
-- **Drag** to turn the sphere. The point under your finger or pointer stays
-  under it, so it feels held rather than steered. Let go mid-turn and it
-  carries on for a moment.
+- **Scroll with two fingers** on a trackpad to turn the sphere: the surface
+  follows your fingers, and the system's momentum carries it on after they
+  lift.
+- **Twist two fingers** on a trackpad to twist it, in Safari. Safari is the
+  only browser that reports a trackpad rotation to a web page (its
+  non-standard `GestureEvent`); in Chrome and Firefox, **Shift and scroll**
+  twists instead.
+- **Drag** to turn it with a mouse or a finger. The point under your finger
+  or pointer stays under it, so it feels held rather than steered. Let go
+  mid-turn and it carries on for a moment.
 - **Twist** with two fingers on a phone, or drag with Shift held (or drag
   outside the sphere) on a computer.
 - **Keys:** the arrow keys turn it, Q and E twist it.
+
+A browser starts sound only on a click, a tap or a key, never on a scroll,
+so if you only ever scroll, the game says to click once.
 - The ball drops into the hole only with the hole turned upward, as in the
   real toy. Roll over it with the hole facing down and it rolls on past.
 

@@ -9,6 +9,14 @@ import * as THREE from "three";
  * and on a touch screen so does turning two fingers. Let go mid-turn and it
  * carries on for a moment, slowing as a real one would in the hand.
  *
+ * On a trackpad, scrolling with two fingers turns it the way a drag would,
+ * the surface following the fingers (under macOS's natural scrolling, the
+ * default), and the system's own momentum carries it on after they lift.
+ * Twisting two fingers twists it in Safari, the one browser that tells a
+ * page about a trackpad rotation (its non-standard GestureEvent); Chrome and
+ * Firefox never do, so there Shift and scroll twists instead. A pinch is
+ * refused, so it cannot zoom the page out from under the game.
+ *
  * All of this moves `target`; the scene eases the sphere toward it.
  */
 export type Controls = {
@@ -24,8 +32,24 @@ export type ControlOptions = {
   target: THREE.Quaternion;
   /** The sphere's centre and radius on screen, in CSS pixels. */
   sphere(): { x: number; y: number; r: number };
-  onGrab(): void;
+  /**
+   * The sphere was turned. `activates` is whether the input counts as a
+   * gesture that may start sound: a scroll or a trackpad twist does not.
+   */
+  onGrab(activates: boolean): void;
 };
+
+/** Safari's trackpad and touch gesture event, which no DOM typing has. */
+type GestureEvent = Event & { rotation: number; scale: number };
+
+/** A scroll's size in pixels, whatever unit the browser gave it in. */
+export function wheelPixels(event: { deltaX: number; deltaY: number; deltaMode: number }, page: { width: number; height: number }) {
+  const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? page.height : 1;
+  return {
+    x: event.deltaX * (event.deltaMode === 2 ? page.width : scale),
+    y: event.deltaY * scale,
+  };
+}
 
 const KEY_RATE = 1.9;
 const SPIN_DECAY = 5;
@@ -109,7 +133,7 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
     spin.set(0, 0, 0);
     twisting = event.shiftKey && pointers.size === 1;
     lastAngle = pointers.size >= 2 ? pairAngle() : aroundCentre(last);
-    onGrab();
+    onGrab(event.pointerType === "mouse" || event.pointerType === "pen");
   };
 
   const onMove = (event: PointerEvent) => {
@@ -160,7 +184,7 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "q", "e", "Q", "E"].includes(event.key)) {
       keys.add(event.key.toLowerCase());
       event.preventDefault();
-      onGrab();
+      onGrab(true);
     }
   };
   const onKeyUp = (event: KeyboardEvent) => {
@@ -173,6 +197,51 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
     last = null;
   };
 
+  const onWheel = (event: WheelEvent) => {
+    // Always refused: the page has nothing to scroll, a pinch would zoom
+    // it, and a sideways swipe would go back a page.
+    event.preventDefault();
+    if (event.ctrlKey) return;
+    const { x, y } = wheelPixels(event, { width: window.innerWidth, height: window.innerHeight });
+    if (x === 0 && y === 0) return;
+    const r = sphere().r;
+    if (event.shiftKey) {
+      // Shift turns a vertical scroll sideways on some systems: take whichever came.
+      const amount = Math.abs(x) > Math.abs(y) ? x : y;
+      twist(amount / r, 0);
+    } else {
+      // The surface follows the fingers: the same turn as dragging the
+      // middle of the sphere by the scroll's distance, the other way.
+      const mx = -x;
+      const my = -y;
+      const length = Math.hypot(mx, my);
+      turn(new THREE.Vector3(my / length, mx / length, 0), length / r, 0);
+    }
+    onGrab(false);
+  };
+
+  let gestureRotation = 0;
+  const onGestureStart = (event: Event) => {
+    event.preventDefault();
+    gestureRotation = (event as GestureEvent).rotation || 0;
+  };
+  const onGestureChange = (event: Event) => {
+    event.preventDefault();
+    const rotation = (event as GestureEvent).rotation || 0;
+    const delta = rotation - gestureRotation;
+    gestureRotation = rotation;
+    // On an iPhone the same two fingers already arrive as pointers, and
+    // twist the sphere through them.
+    if (pointers.size > 0) return;
+    twist((delta * Math.PI) / 180, 0);
+    onGrab(false);
+  };
+  const onGestureEnd = (event: Event) => event.preventDefault();
+
+  window.addEventListener("wheel", onWheel, { passive: false });
+  window.addEventListener("gesturestart", onGestureStart, { passive: false } as AddEventListenerOptions);
+  window.addEventListener("gesturechange", onGestureChange, { passive: false } as AddEventListenerOptions);
+  window.addEventListener("gestureend", onGestureEnd, { passive: false } as AddEventListenerOptions);
   element.addEventListener("pointerdown", onDown);
   element.addEventListener("pointermove", onMove);
   element.addEventListener("pointerup", onUp);
@@ -208,6 +277,10 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
       element.removeEventListener("pointermove", onMove);
       element.removeEventListener("pointerup", onUp);
       element.removeEventListener("pointercancel", onUp);
+      window.removeEventListener("wheel", onWheel);
+      window.removeEventListener("gesturestart", onGestureStart);
+      window.removeEventListener("gesturechange", onGestureChange);
+      window.removeEventListener("gestureend", onGestureEnd);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);

@@ -35,7 +35,10 @@ export default function AmazeBall() {
   const [status, setStatus] = useState<Status>("ready");
   const [result, setResult] = useState<{ seconds: number; record: boolean } | null>(null);
   const [holeHint, setHoleHint] = useState(false);
+  const [soundLocked, setSoundLocked] = useState(false);
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
+  // Safari is the one browser that reports a trackpad twist to a page.
+  const [trackpadTwist] = useState(() => "GestureEvent" in window);
 
   const level = levelById(levelId);
   const seed = seeds[levelId];
@@ -69,6 +72,9 @@ export default function AmazeBall() {
         },
         onHoleHint(show) {
           setHoleHint(show);
+        },
+        onSoundLocked(locked) {
+          setSoundLocked(locked);
         },
         onSolved() {
           const seconds = secondsRef.current;
@@ -150,10 +156,21 @@ export default function AmazeBall() {
         {holeHint ? (
           <p className={styles.hint}>Turn the hole upward to drop the ball in</p>
         ) : !played && status === "ready" ? (
-          <p className={styles.hint}>
-            {touch ? "Drag to turn the ball, two fingers to twist" : "Drag to turn the ball, Shift and drag to twist"}
-            <span className={styles.hintSub}>Roll the steel ball from the ring to the hole</span>
-          </p>
+          touch ? (
+            <p className={styles.hint}>
+              Drag to turn the ball, two fingers to twist
+              <span className={styles.hintSub}>Roll the steel ball from the ring to the hole</span>
+            </p>
+          ) : (
+            <p className={styles.hint}>
+              Scroll with two fingers to turn the ball, or drag it
+              <span className={styles.hintSub}>
+                {trackpadTwist ? "Twist two fingers to twist it." : "Shift and scroll to twist it."} Roll the steel ball from the ring to the hole.
+              </span>
+            </p>
+          )
+        ) : soundLocked ? (
+          <p className={styles.hint}>Click once to hear it</p>
         ) : null}
       </div>
 
