@@ -6,25 +6,11 @@ import type { Dimensions } from "@/components/amaze-ball/meshes";
 import type { Controls } from "@/components/amaze-ball/controls";
 import type { Sound } from "@/components/amaze-ball/sound";
 import type { Theme } from "@/components/amaze-ball/theme";
-import { generateMaze, occlusionMap, wallPosts } from "@/components/amaze-ball/maze";
-import { buildCourse, DROP_PRESS, newBall, step } from "@/components/amaze-ball/physics";
+import type { SphereParts } from "@/components/amaze-ball/sphere";
+import { DROP_PRESS, newBall, step } from "@/components/amaze-ball/physics";
 import { DOWN, GRAVITY } from "@/components/amaze-ball/levels";
-import {
-  alongY,
-  contactShadowTexture,
-  lightPoolTexture,
-  coreMaterial,
-  dimensions,
-  postGeometry,
-  seamMaterial,
-  shellMaterial,
-  steelMaterial,
-  wallGeometry,
-  xrayMaterial,
-  occlusionTexture,
-  holeDepthMaterial,
-  PLASTIC,
-} from "@/components/amaze-ball/meshes";
+import { contactShadowTexture, lightPoolTexture, steelMaterial } from "@/components/amaze-ball/meshes";
+import { buildShell, buildSphere } from "@/components/amaze-ball/sphere";
 import { createControls } from "@/components/amaze-ball/controls";
 import { createSound } from "@/components/amaze-ball/sound";
 import { studioEnvironment } from "@/components/amaze-ball/studio";
@@ -75,11 +61,9 @@ const CLEAR_TOP = 72;
 const CLEAR_BOTTOM = 166;
 
 type Build = {
-  level: Level;
+  parts: SphereParts;
   course: Course;
   d: Dimensions;
-  objects: THREE.Object3D[];
-  textures: THREE.Texture[];
   ballMesh: THREE.Mesh;
   ghost: THREE.Mesh;
   holeGhost: THREE.Mesh;
@@ -148,14 +132,7 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   const sphere = new THREE.Group();
   scene.add(sphere);
 
-  const shell = new THREE.Mesh(new THREE.SphereGeometry(1.032, 128, 96), shellMaterial());
-  shell.renderOrder = 2;
-  shell.layers.set(1);
-  sphere.add(shell);
-  const seam = new THREE.Mesh(new THREE.TorusGeometry(1.032, 0.0065, 12, 256), seamMaterial());
-  seam.rotation.x = Math.PI / 2;
-  seam.layers.set(1);
-  sphere.add(seam);
+  sphere.add(buildShell());
 
   // The ball's reflection of its surroundings: a small cube map rendered
   // from the ball's centre, the shell hidden from it.
@@ -259,19 +236,8 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
 
   const disposeBuild = () => {
     if (!build) return;
-    for (const object of build.objects) {
-      sphere.remove(object);
-      if (object instanceof THREE.InstancedMesh) object.dispose();
-      object.traverse((child) => {
-        const mesh = child as THREE.Mesh;
-        if (mesh.geometry) mesh.geometry.dispose();
-        mesh.customDepthMaterial?.dispose();
-        const material = mesh.material as THREE.Material | THREE.Material[] | undefined;
-        if (Array.isArray(material)) material.forEach((m) => m !== steel && m.dispose());
-        else if (material && material !== steel) material.dispose();
-      });
-    }
-    for (const texture of build.textures) texture.dispose();
+    sphere.remove(build.parts.group);
+    build.parts.dispose();
     build = null;
   };
 
@@ -279,110 +245,17 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
 
   const load = (level: Level, seed: number) => {
     disposeBuild();
-    const maze = generateMaze(level.n, seed);
-    const course = buildCourse(maze);
-    const d = dimensions(course);
-    const color = new THREE.Color(level.color);
-    const hole = vec(course.hole);
-    const objects: THREE.Object3D[] = [];
-    const add = (object: THREE.Object3D) => {
-      objects.push(object);
-      sphere.add(object);
-      return object;
-    };
-
-    const cell = Math.PI / 2 / level.n;
-    const occlusion = occlusionTexture(occlusionMap(maze, course.wall, cell * 0.16, 768, 384), 768, 384);
-    const plastic = coreMaterial(color, hole, course.holeAngle, occlusion);
-    const core = new THREE.Mesh(new THREE.SphereGeometry(d.core, 192, 128), plastic);
-    core.customDepthMaterial = holeDepthMaterial(hole, course.holeAngle);
-    core.castShadow = true;
-    core.receiveShadow = true;
-    add(core);
-
-    const wallMaterial = new THREE.MeshPhysicalMaterial({ ...PLASTIC, color, vertexColors: true });
-    const walls = new THREE.Mesh(wallGeometry(course.arcs, d), wallMaterial);
-    walls.castShadow = true;
-    walls.receiveShadow = true;
-    add(walls);
-
-    const postPoints = wallPosts(maze);
-    const posts = new THREE.InstancedMesh(postGeometry(d), wallMaterial, postPoints.length);
-    const matrix = new THREE.Matrix4();
-    postPoints.forEach((p, i) => {
-      posts.setMatrixAt(i, matrix.makeRotationFromQuaternion(alongY(vec(p))));
-    });
-    posts.instanceMatrix.needsUpdate = true;
-    posts.castShadow = true;
-    posts.receiveShadow = true;
-    add(posts);
-
-    // The hole: a short tube into the core, closed at the bottom, and a
-    // steel grommet round its rim so it reads as the goal from anywhere.
-    const rimRadius = d.core * Math.sin(course.holeAngle);
-    const rimHeight = d.core * Math.cos(course.holeAngle);
-    const holeDepth = Math.min(0.32, d.core * 0.4);
-    // Inside the hole the light has to get in past the rim, so it is dark.
-    const inside = new THREE.MeshPhysicalMaterial({ color: color.clone().multiplyScalar(0.22), roughness: 0.6, envMapIntensity: 0.35, side: THREE.BackSide });
-    const tube = new THREE.Mesh(new THREE.CylinderGeometry(rimRadius, rimRadius * 0.97, holeDepth, 48, 1, true), inside);
-    tube.position.y = rimHeight - holeDepth / 2;
-    const bottom = new THREE.Mesh(new THREE.CircleGeometry(rimRadius * 0.97, 48), new THREE.MeshPhysicalMaterial({ color: color.clone().multiplyScalar(0.12), roughness: 0.7, envMapIntensity: 0.2 }));
-    bottom.rotation.x = -Math.PI / 2;
-    bottom.position.y = rimHeight - holeDepth;
-    const grommet = new THREE.Mesh(new THREE.TorusGeometry(rimRadius + d.ball * 0.12, d.ball * 0.14, 16, 72), steelMaterial(0.18));
-    grommet.rotation.x = Math.PI / 2;
-    grommet.position.y = rimHeight;
-    grommet.castShadow = true;
-    const holeGroup = new THREE.Group();
-    holeGroup.add(tube, bottom, grommet);
-    tube.receiveShadow = true;
-    bottom.receiveShadow = true;
-    holeGroup.quaternion.copy(alongY(hole));
-    add(holeGroup);
-
-    // The goal seen through the core when it is round the back: a ring
-    // across the mouth of the hole, drawn only where the core hides it.
-    const holeGhost = new THREE.Mesh(new THREE.RingGeometry(rimRadius * 0.55, rimRadius * 1.05, 48), xrayMaterial("#ffffff", 0.3));
-    holeGhost.rotation.x = -Math.PI / 2;
-    holeGhost.position.y = rimHeight + 0.003;
-    holeGhost.renderOrder = 5;
-    holeGhost.layers.set(2);
-    const holeGhostGroup = new THREE.Group();
-    holeGhostGroup.add(holeGhost);
-    holeGhostGroup.quaternion.copy(alongY(hole));
-    add(holeGhostGroup);
-
-    // Where the ball starts: a ring moulded into the core, a shade lighter.
+    const parts = buildSphere(level, seed, steel);
+    const { course, d, ballMesh, ghost, holeGhost, holeDepth } = parts;
+    sphere.add(parts.group);
     const start = vec(course.start);
-    const startRing = new THREE.Mesh(
-      new THREE.TorusGeometry(d.core * Math.sin(course.holeAngle * 0.95), d.ball * 0.07, 10, 64),
-      new THREE.MeshPhysicalMaterial({ color: color.clone().lerp(new THREE.Color("#ffffff"), 0.6), roughness: 0.35, clearcoat: 0.4 }),
-    );
-    startRing.rotation.x = Math.PI / 2;
-    startRing.position.y = d.core * Math.cos(course.holeAngle * 0.95);
-    const startGroup = new THREE.Group();
-    startGroup.add(startRing);
-    startGroup.quaternion.copy(alongY(start));
-    add(startGroup);
-
-    const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(d.ball, 64, 48), steel);
-    ballMesh.castShadow = true;
-    add(ballMesh);
-    // A shade larger than the ball, so wherever the ball itself is in view
-    // the ghost is in front of it and not drawn.
-    const ghost = new THREE.Mesh(new THREE.SphereGeometry(d.ball * 1.12, 24, 16), xrayMaterial("#ffffff", 0.42));
-    ghost.renderOrder = 6;
-    ghost.layers.set(2);
-    add(ghost);
 
     // Begin with the start facing the viewer, a little below the middle,
     // the ball held there until the sphere is first turned.
     const facing = new THREE.Vector3(0, Math.sin(CAMERA_TILT - 0.3), Math.cos(CAMERA_TILT - 0.3));
     const startOrientation = new THREE.Quaternion().setFromUnitVectors(start, facing);
 
-    ghost.userData.opacity = 0.42;
-    holeGhost.userData.opacity = 0.3;
-    build = { level, course, d, objects, textures: [occlusion], ballMesh, ghost, holeGhost, holeDepth, start: startOrientation };
+    build = { parts, course, d, ballMesh, ghost, holeGhost, holeDepth, start: startOrientation };
     sound.roll(0);
     controls.reset();
     ball = newBall(course);
