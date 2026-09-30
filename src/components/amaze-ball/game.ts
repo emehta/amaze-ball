@@ -62,7 +62,7 @@ const CAMERA_TILT = THREE.MathUtils.degToRad(12);
  * Room kept clear of the sphere for the title and clock above it and the
  * level picker and buttons below, in CSS pixels.
  */
-const CLEAR_TOP = 60;
+const CLEAR_TOP = 72;
 const CLEAR_BOTTOM = 166;
 
 type Build = {
@@ -218,9 +218,10 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     const height = canvas.clientHeight || window.innerHeight;
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    // Fit the sphere into the space between the controls, as large as fits.
+    // Fit the sphere into the space between the controls, with air round
+    // it: filling that space edge to edge made it loom.
     const room = Math.max(160, height - CLEAR_TOP - CLEAR_BOTTOM);
-    const radius = Math.min(room / 2, (width - 40) / 2, 440) * 0.97;
+    const radius = Math.min(room * 0.42, (width - 64) / 2, 320);
     const fovY = THREE.MathUtils.degToRad(camera.fov);
     const spread = (radius / (height / 2)) * Math.tan(fovY / 2);
     const distance = 1.032 / Math.sin(Math.atan(spread));
