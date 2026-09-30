@@ -1,0 +1,13 @@
+/* The page is the game; everything it draws is styled in its own module. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: #f1efeb;
+}

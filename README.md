@@ -1,0 +1,104 @@
+# Amaze Ball
+
+A maze inside a clear ball. Turn the sphere and roll the steel ball through
+the maze, from the ring where it starts to the hole where it ends.
+
+Played at [eshaanm.net/projects/amaze-ball](https://eshaanm.net/projects/amaze-ball).
+
+## Playing it
+
+- **Drag** to turn the sphere. The point under your finger or pointer stays
+  under it, so it feels held rather than steered. Let go mid-turn and it
+  carries on for a moment.
+- **Twist** with two fingers on a phone, or drag with Shift held (or drag
+  outside the sphere) on a computer.
+- **Keys:** the arrow keys turn it, Q and E twist it.
+- The ball drops into the hole only with the hole turned upward, as in the
+  real toy. Roll over it with the hole facing down and it rolls on past.
+
+Four levels, after the toy's colours: Easy (red), Medium (orange), Hard
+(blue) and Expert (green). Each is one fixed maze until you ask for a new
+one; the best time on each maze is kept in this browser.
+
+## How it works
+
+The maze is drawn on a **cube-sphere**: each of a cube's six faces carries
+an n by n grid, spaced by equal angles, blown up into a ball. Every grid line
+is a straight line on its face, and a straight line seen from the centre is
+a great circle, so every wall is an exact arc of a great circle. The maze is
+a perfect one (one route between any two cells) grown with a growing-tree
+algorithm, and start and end are the two cells farthest apart along it.
+
+The ball rolls in the gap between the core and the clear shell, which is
+just wider than it, so it moves across the sphere and never in or out. The
+physics runs in the sphere's own frame, where the walls stand still: turning
+the sphere swings gravity round and adds the pull of the turning itself (the
+Euler, Coriolis and centrifugal terms), which is what makes the maze slide
+under a ball that wants to stay put. A rolling ball accelerates at 5/7 of a
+sliding one. Steps are split so the ball never moves more than a fraction of
+its radius at once, which is what stops it passing through a wall at speed.
+
+The picture is three.js, lit like a product photograph: a softbox room
+reflected in everything, one key light casting real shadows, and occlusion
+baked into the core where the walls meet it. The steel ball reflects the
+actual maze around it, rendered each frame from where it sits.
+
+Sound is made as it plays (Web Audio): a roll that rises with speed, a tick
+off each wall, a clunk into the hole.
+
+## Tests
+
+```bash
+npm test
+```
+
+Plain `node` asserts, no framework, for what would be wrong without showing
+it: that every maze is a perfect one, that every gap is wide enough for the
+ball, that the joined walls sit exactly on the maze's walls, that the ball
+never passes through a wall while the sphere is spun hard for ten simulated
+minutes, and that an autoplayer, turning the sphere at a person's pace and
+through the page's own physics, finishes every level and three new mazes of
+each. `scripts/autoplay.mjs` runs that player on one maze, with a trace:
+
+```bash
+TRACE=1 node --import ./scripts/alias-loader.mjs scripts/autoplay.mjs 8 1000
+```
+
+## Running it
+
+```bash
+npm install
+npm run dev
+```
+
+| Script | Does |
+| --- | --- |
+| `npm run dev` | Dev server |
+| `npm run build` | Production build |
+| `npm start` | Serve the build |
+| `npm run lint` | ESLint |
+| `npm run typecheck` | `tsc --noEmit` |
+| `npm test` | The maze and physics tests |
+
+## Layout
+
+| Path | What it is |
+| --- | --- |
+| `src/components/amaze-ball/maze.ts` | The cube-sphere grid, maze generation, walls as arcs, baked occlusion |
+| `src/components/amaze-ball/physics.ts` | The ball: gravity, the turning frame, walls, the hole |
+| `src/components/amaze-ball/levels.ts` | The four levels, gravity, which way is down |
+| `src/components/amaze-ball/meshes.ts` | Walls, posts, materials, built to the physics' measurements |
+| `src/components/amaze-ball/game.ts` | The scene, the light, the loop |
+| `src/components/amaze-ball/controls.ts` | Arcball drag, twist, throw, keys |
+| `src/components/amaze-ball/sound.ts` | The synthesised sounds |
+| `src/components/amaze-ball/store.ts` | What the browser remembers |
+| `src/components/amaze-ball/AmazeBall.tsx` | The page's controls and the solved card |
+
+## Where it lives
+
+The same `src/components/amaze-ball` files run inside
+[emehta/personal-hub](https://github.com/emehta/personal-hub) at
+`/projects/amaze-ball`, the way CHNG Cam does. Change both together.
+
+`package.json` pins `eslint-plugin-react-hooks` to 7.0.1, which is what the
+site resolves, so the same files pass the same lint rules in both.
