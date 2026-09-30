@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import type { Arc } from "@/components/amaze-ball/maze";
 import type { Course } from "@/components/amaze-ball/physics";
+import { radii } from "@/components/amaze-ball/physics";
 
 /**
  * The toy's parts, built to the course's measurements.
@@ -25,13 +26,8 @@ export type Dimensions = {
   shellOuter: number;
 };
 
-/** How much wider the gap is than the ball. */
-const GAP = 1.12;
-
 export function dimensions(course: Course): Dimensions {
-  const k = GAP * course.ball;
-  const core = (1 - k) / (1 + k);
-  const mid = (core + 1) / 2;
+  const { core, mid } = radii(course);
   const ball = course.ball * mid;
   return {
     core,

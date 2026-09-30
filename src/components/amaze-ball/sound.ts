@@ -1,7 +1,18 @@
 /**
- * The sounds of a steel ball in a plastic maze, made as they play rather
- * than loaded: a low roll that rises with speed, a short tick off each wall
- * struck, and a clunk as it drops into the hole.
+ * The sounds of a steel ball in a plastic maze, made in the browser rather
+ * than loaded.
+ *
+ * A knock is modal synthesis, the way struck objects are usually modelled:
+ * a handful of resonances of a small ABS part, each ringing down at its own
+ * rate, over a click lasting a millisecond. They are rendered once into
+ * buffers, a few variants each, and played back a little faster or slower
+ * so no two knocks are identical. The ring of the steel itself is far above
+ * what a toy like this lets you hear, so there is no ringing tone: an earlier
+ * version had one, and it was what made the knocks sound tingly.
+ *
+ * The roll is noise shaped into a low rumble with a little grit on top, and
+ * it is silent below a small speed. When a sound plays at all is decided in
+ * sound-cues.ts.
  *
  * Browsers only allow sound after a gesture, so nothing is created until
  * `wake()` is called from one.
@@ -9,35 +20,105 @@
 export type Sound = {
   wake(): void;
   setMuted(muted: boolean): void;
-  /** Speed from 0 (still) to 1 (as fast as it goes). */
-  roll(speed: number): void;
-  /** Strength from 0 to 1. */
-  tick(strength: number): void;
+  /** Loudness of the roll, from 0 (silent) to 1. */
+  roll(level: number): void;
+  /** Loudness of a knock against a wall, from 0 to 1. */
+  knock(level: number): void;
   drop(): void;
   dispose(): void;
 };
 
-type Rolling = { gain: GainNode; band: BiquadFilterNode };
+type Mode = { f: number; decay: number; amp: number };
+
+/** A small moulded rib struck by a ball bearing: a dry "tok". */
+const KNOCK: Mode[] = [
+  { f: 1180, decay: 0.014, amp: 1 },
+  { f: 2230, decay: 0.009, amp: 0.5 },
+  { f: 3460, decay: 0.0055, amp: 0.28 },
+  { f: 5150, decay: 0.0035, amp: 0.16 },
+];
+
+/** The ball landing in the bottom of the hole: lower, and heavier. */
+const CLONK: Mode[] = [
+  { f: 560, decay: 0.045, amp: 1 },
+  { f: 1210, decay: 0.026, amp: 0.55 },
+  { f: 2050, decay: 0.016, amp: 0.3 },
+  { f: 3300, decay: 0.009, amp: 0.16 },
+];
+
+/**
+ * Render a struck object: each mode a decaying sine at a slightly varied
+ * pitch, plus a very short burst of noise for the moment of contact.
+ */
+function strike(ctx: BaseAudioContext, modes: Mode[], spread: number, random: () => number): AudioBuffer {
+  const rate = ctx.sampleRate;
+  const longest = Math.max(...modes.map((m) => m.decay));
+  const length = Math.ceil(rate * (longest * 7 + 0.01));
+  const buffer = ctx.createBuffer(1, length, rate);
+  const data = buffer.getChannelData(0);
+  const tuned = modes.map((m) => ({
+    ...m,
+    f: m.f * (1 + (random() * 2 - 1) * spread),
+    phase: random() * Math.PI * 2,
+  }));
+  let peak = 0;
+  for (let i = 0; i < length; i++) {
+    const t = i / rate;
+    let s = 0;
+    for (const m of tuned) s += m.amp * Math.exp(-t / m.decay) * Math.sin(2 * Math.PI * m.f * t + m.phase);
+    s += (random() * 2 - 1) * 0.35 * Math.exp(-t / 0.0009);
+    // A 0.4 ms rise, so the start is not itself a click.
+    s *= Math.min(1, t / 0.0004);
+    data[i] = s;
+    peak = Math.max(peak, Math.abs(s));
+  }
+  for (let i = 0; i < length; i++) data[i] /= peak || 1;
+  return buffer;
+}
+
+function noiseBuffer(ctx: BaseAudioContext, seconds: number, random: () => number): AudioBuffer {
+  const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
+  const data = buffer.getChannelData(0);
+  // Pink-ish noise (Paul Kellet's filter): even energy per octave, the
+  // texture of something rolling rather than hissing.
+  let b0 = 0;
+  let b1 = 0;
+  let b2 = 0;
+  for (let i = 0; i < data.length; i++) {
+    const white = random() * 2 - 1;
+    b0 = 0.99765 * b0 + white * 0.099046;
+    b1 = 0.963 * b1 + white * 0.2965164;
+    b2 = 0.57 * b2 + white * 1.0526913;
+    data[i] = (b0 + b1 + b2 + white * 0.1848) * 0.11;
+  }
+  return buffer;
+}
+
+/** Numbers from a fixed seed, so the same knocks are rendered every time. */
+function seeded(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = s;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const VOLUME = 0.8;
 
 export function createSound(): Sound {
   let context: AudioContext | null = null;
   let master: GainNode | null = null;
-  let rolling: Rolling | null = null;
-  let noise: AudioBuffer | null = null;
+  let knocks: AudioBuffer[] = [];
+  let clonk: AudioBuffer | null = null;
+  let rumble: GainNode | null = null;
+  let grit: GainNode | null = null;
+  let tone: BiquadFilterNode | null = null;
   let muted = false;
-  let lastTick = 0;
-
-  const makeNoise = (ctx: AudioContext) => {
-    // Brown noise: a random walk, heavy in the lows like a rolling rumble.
-    const buffer = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    let last = 0;
-    for (let i = 0; i < data.length; i++) {
-      last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;
-      data[i] = last * 3.5;
-    }
-    return buffer;
-  };
+  let lastKnock = 0;
+  const jitter = seeded(7);
 
   const wake = () => {
     if (context) {
@@ -48,98 +129,92 @@ export function createSound(): Sound {
     }
     const Ctor = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
     if (!Ctor) return;
-    context = new Ctor();
-    if (context.state !== "running") context.resume().catch(() => {});
-    master = context.createGain();
-    master.gain.value = muted ? 0 : 0.9;
-    master.connect(context.destination);
-    noise = makeNoise(context);
+    const ctx = new Ctor();
+    context = ctx;
+    if (ctx.state !== "running") ctx.resume().catch(() => {});
 
-    const source = context.createBufferSource();
-    source.buffer = noise;
-    source.loop = true;
-    const band = context.createBiquadFilter();
+    // A gentle limiter, so a flurry of knocks never clips.
+    const limiter = ctx.createDynamicsCompressor();
+    limiter.threshold.value = -10;
+    limiter.knee.value = 8;
+    limiter.ratio.value = 6;
+    limiter.attack.value = 0.002;
+    limiter.release.value = 0.12;
+    master = ctx.createGain();
+    master.gain.value = muted ? 0 : VOLUME;
+    master.connect(limiter).connect(ctx.destination);
+
+    const random = seeded(11);
+    knocks = [0, 1, 2, 3, 4, 5].map(() => strike(ctx, KNOCK, 0.07, random));
+    clonk = strike(ctx, CLONK, 0.03, random);
+
+    // The roll: one loop of noise, split into a low rumble and fine grit.
+    const noise = ctx.createBufferSource();
+    noise.buffer = noiseBuffer(ctx, 3, random);
+    noise.loop = true;
+    tone = ctx.createBiquadFilter();
+    tone.type = "lowpass";
+    tone.frequency.value = 260;
+    tone.Q.value = 0.7;
+    rumble = ctx.createGain();
+    rumble.gain.value = 0;
+    noise.connect(tone).connect(rumble).connect(master);
+    const band = ctx.createBiquadFilter();
     band.type = "bandpass";
-    band.frequency.value = 220;
-    band.Q.value = 0.9;
-    const gain = context.createGain();
-    gain.gain.value = 0;
-    source.connect(band).connect(gain).connect(master);
-    source.start();
-    rolling = { gain, band };
+    band.frequency.value = 2400;
+    band.Q.value = 0.8;
+    grit = ctx.createGain();
+    grit.gain.value = 0;
+    noise.connect(band).connect(grit).connect(master);
+    noise.start();
   };
 
-  const roll = (speed: number) => {
-    if (!context || !rolling) return;
-    const s = Math.min(1, Math.max(0, speed));
-    const now = context.currentTime;
-    rolling.gain.gain.setTargetAtTime(Math.pow(s, 1.25) * 0.55, now, 0.05);
-    rolling.band.frequency.setTargetAtTime(160 + s * 620, now, 0.08);
-  };
-
-  const tick = (strength: number) => {
-    if (!context || !master || !noise) return;
-    const now = context.currentTime;
-    if (now - lastTick < 0.035) return;
-    lastTick = now;
-    const s = Math.min(1, Math.max(0, strength));
-    const level = Math.pow(s, 1.3) * 0.5;
-
-    // The click: a sliver of noise, bright and very short.
-    const click = context.createBufferSource();
-    click.buffer = noise;
-    const high = context.createBiquadFilter();
-    high.type = "bandpass";
-    high.frequency.value = 2600 + Math.random() * 1400;
-    high.Q.value = 2.2;
-    const clickGain = context.createGain();
-    clickGain.gain.setValueAtTime(level * 2.4, now);
-    clickGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.028);
-    click.connect(high).connect(clickGain).connect(master);
-    click.start(now, Math.random() * 1.5, 0.04);
-
-    // The ring of the steel, which a plastic wall damps almost at once.
-    const ring = context.createOscillator();
-    ring.type = "sine";
-    ring.frequency.value = 1900 + Math.random() * 900;
-    const ringGain = context.createGain();
-    ringGain.gain.setValueAtTime(level * 0.35, now);
-    ringGain.gain.exponentialRampToValueAtTime(0.0001, now + 0.07);
-    ring.connect(ringGain).connect(master);
-    ring.start(now);
-    ring.stop(now + 0.08);
-  };
-
-  const drop = () => {
+  const play = (buffer: AudioBuffer, level: number, when: number, brightness: number) => {
     if (!context || !master) return;
-    const start = context.currentTime;
-    // The fall, then two smaller settles as it comes to rest in the hole.
-    [0, 0.13, 0.22].forEach((delay, i) => {
-      if (!context || !master) return;
-      const t = start + delay;
-      const size = [1, 0.45, 0.2][i];
-      const thud = context.createOscillator();
-      thud.type = "sine";
-      thud.frequency.setValueAtTime(380 - i * 40, t);
-      thud.frequency.exponentialRampToValueAtTime(150, t + 0.12);
-      const gain = context.createGain();
-      gain.gain.setValueAtTime(0.5 * size, t);
-      gain.gain.exponentialRampToValueAtTime(0.0001, t + 0.16);
-      thud.connect(gain).connect(master);
-      thud.start(t);
-      thud.stop(t + 0.18);
-    });
+    const source = context.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = 0.94 + jitter() * 0.12;
+    // A soft knock is a dull one: the higher modes are what a hard one adds.
+    const filter = context.createBiquadFilter();
+    filter.type = "lowpass";
+    filter.frequency.value = 1800 + brightness * 9000;
+    const gain = context.createGain();
+    gain.gain.value = level;
+    source.connect(filter).connect(gain).connect(master);
+    source.start(when);
   };
 
   return {
     wake,
     setMuted(value) {
       muted = value;
-      if (context && master) master.gain.setTargetAtTime(value ? 0 : 0.9, context.currentTime, 0.02);
+      if (context && master) master.gain.setTargetAtTime(value ? 0 : VOLUME, context.currentTime, 0.02);
     },
-    roll,
-    tick,
-    drop,
+    roll(level) {
+      if (!context || !rumble || !grit || !tone) return;
+      const l = Math.min(1, Math.max(0, level));
+      const now = context.currentTime;
+      rumble.gain.setTargetAtTime(l * 0.5, now, 0.06);
+      grit.gain.setTargetAtTime(l * l * 0.05, now, 0.06);
+      tone.frequency.setTargetAtTime(200 + l * 700, now, 0.08);
+    },
+    knock(level) {
+      if (!context || knocks.length === 0 || !(level > 0)) return;
+      const now = context.currentTime;
+      // Two knocks closer than this are one knock heard twice.
+      if (now - lastKnock < 0.03) return;
+      lastKnock = now;
+      const l = Math.min(1, level);
+      play(knocks[Math.floor(jitter() * knocks.length)], 0.06 + 0.5 * Math.pow(l, 1.4), now, l);
+    },
+    drop() {
+      if (!context || !clonk || knocks.length === 0) return;
+      const now = context.currentTime;
+      // Down it goes, then two small settles as it comes to rest.
+      play(clonk, 0.6, now, 0.7);
+      play(knocks[1], 0.22, now + 0.115, 0.4);
+      play(knocks[4], 0.09, now + 0.19, 0.25);
+    },
     dispose() {
       context?.close().catch(() => {});
       context = null;

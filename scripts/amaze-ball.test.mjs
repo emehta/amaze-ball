@@ -8,7 +8,8 @@
 import assert from "node:assert/strict";
 
 const { buildGrid, generateMaze, cellAt, across, wallArcs, seededRandom } = await import("@/components/amaze-ball/maze");
-const { buildCourse, newBall, step, nearestOnArc } = await import("@/components/amaze-ball/physics");
+const { buildCourse, newBall, step, nearestOnArc, radii } = await import("@/components/amaze-ball/physics");
+const { knockLevel, rollLevel } = await import("@/components/amaze-ball/sound-cues");
 const { LEVELS, GRAVITY, DOWN } = await import("@/components/amaze-ball/levels");
 const V = await import("@/components/amaze-ball/vec");
 
@@ -237,6 +238,90 @@ check("the ball only drops with the hole turned up, not rolling past it undernea
   assert.equal(out.dropped, false);
   const into = step(ball, course, { gravity: V.scale(course.hole, -GRAVITY), omega: [0, 0, 0], alpha: [0, 0, 0] }, DT);
   assert.equal(into.dropped, true);
+});
+
+// ---- sound ------------------------------------------------------------
+
+/** A spot just clear of a wall, and the direction from the wall to it. */
+function besideWalls(course, count) {
+  const spots = [];
+  for (const arc of course.arcs) {
+    for (const sideOf of [1, -1]) {
+      const toward = V.scale(arc.normal, sideOf);
+      const spot = V.normalize(V.addScaled(arc.middle, toward, Math.sin(course.ball + course.wall + 0.001)));
+      const clear = course.arcs.every((other) => other === arc || V.angleBetween(spot, nearestOnArc(other, spot)) > course.ball + course.wall);
+      if (clear) spots.push({ spot, toward });
+      if (spots.length >= count) return spots;
+    }
+  }
+  return spots;
+}
+
+/** Run the ball under constant forces, counting what it would sound like. */
+function listen(course, ball, forces, seconds, dt) {
+  const { mid } = radii(course);
+  let knocks = 0;
+  let loudestRoll = 0;
+  for (let t = 0; t < seconds; t += dt) {
+    const report = step(ball, course, forces, dt);
+    if (knockLevel(report.impact * mid) > 0) knocks++;
+    loudestRoll = Math.max(loudestRoll, rollLevel(V.length(ball.v) * mid));
+  }
+  return { knocks, loudestRoll };
+}
+
+check("a ball leaning on a wall under gravity is silent, at 60 and 30 frames a second", () => {
+  // The bug: resting on a wall, the ball bounced off it by a hair every
+  // frame, and each bounce played as a knock: constant ticking from a ball
+  // that was not moving.
+  for (const level of LEVELS) {
+    const course = buildCourse(generateMaze(level.n, level.seed));
+    for (const { spot, toward } of besideWalls(course, 12)) {
+      for (const dt of [1 / 60, 1 / 30]) {
+        const ball = { u: spot, v: [0, 0, 0] };
+        // Gravity straight at the wall, as hard as it can be across the sphere.
+        const heard = listen(course, ball, { gravity: V.scale(toward, -GRAVITY), omega: [0, 0, 0], alpha: [0, 0, 0] }, 5, dt);
+        assert.equal(heard.knocks, 0, `${level.id}: ${heard.knocks} knocks from a ball leaning on a wall at ${Math.round(1 / dt)} fps`);
+        const settled = listen(course, ball, { gravity: V.scale(toward, -GRAVITY), omega: [0, 0, 0], alpha: [0, 0, 0] }, 1, dt);
+        assert.equal(settled.loudestRoll, 0, `${level.id}: a ball leaning on a wall still rolls audibly`);
+      }
+    }
+  }
+});
+
+check("a ball wedged in a corner, pushed in by gravity, is silent", () => {
+  const maze = generateMaze(6, 23);
+  const course = buildCourse(maze);
+  const ball = newBall(course);
+  // Let it find a corner: gravity along the sphere from the start, long enough to settle.
+  const pull = V.scale(V.normalize(V.tangent([0.3, -1, 0.2], ball.u)), GRAVITY);
+  listen(course, ball, { gravity: pull, omega: [0, 0, 0], alpha: [0, 0, 0] }, 6, 1 / 60);
+  const heard = listen(course, ball, { gravity: pull, omega: [0, 0, 0], alpha: [0, 0, 0] }, 4, 1 / 60);
+  assert.equal(heard.knocks, 0, `${heard.knocks} knocks once settled`);
+  assert.equal(heard.loudestRoll, 0, "still rolling once settled");
+});
+
+check("a ball thrown at a wall knocks once, and a still one makes no sound", () => {
+  const course = buildCourse(generateMaze(4, 11));
+  const [{ spot, toward }] = besideWalls(course, 1);
+  // Back off a little from the wall and throw it straight at it.
+  const start = V.normalize(V.addScaled(spot, toward, 0.05));
+  const ball = { u: start, v: V.scale(V.normalize(V.tangent(V.scale(toward, -1), start)), 1.5) };
+  const thrown = listen(course, ball, { gravity: [0, 0, 0], omega: [0, 0, 0], alpha: [0, 0, 0] }, 0.25, 1 / 60);
+  assert.equal(thrown.knocks, 1);
+  assert.ok(thrown.loudestRoll > 0, "a moving ball is heard rolling");
+  const still = listen(course, newBall(course), { gravity: V.scale(course.start, -GRAVITY), omega: [0, 0, 0], alpha: [0, 0, 0] }, 2, 1 / 60);
+  assert.deepEqual(still, { knocks: 0, loudestRoll: 0 });
+});
+
+check("a knock is as loud as it is hard, and soft ones are not heard", () => {
+  assert.equal(knockLevel(0), 0);
+  assert.equal(knockLevel(0.15), 0);
+  assert.equal(knockLevel(NaN), 0);
+  assert.ok(knockLevel(0.5) > 0 && knockLevel(0.5) < knockLevel(1));
+  assert.equal(knockLevel(5), 1);
+  assert.equal(rollLevel(0.02), 0);
+  assert.equal(rollLevel(3), 1);
 });
 
 if (failures) {

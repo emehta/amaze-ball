@@ -26,6 +26,7 @@ import {
 } from "@/components/amaze-ball/meshes";
 import { createControls } from "@/components/amaze-ball/controls";
 import { createSound } from "@/components/amaze-ball/sound";
+import { knockLevel, rollLevel } from "@/components/amaze-ball/sound-cues";
 
 /**
  * The scene and its loop: the sphere, the ball, the light, and the hand
@@ -450,11 +451,11 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
       build.ballMesh.position.set(u[0], u[1], u[2]).multiplyScalar(radial);
 
       const speed = Math.hypot(ball.v[0], ball.v[1], ball.v[2]) * d.mid;
-      sound.roll(Math.min(1, speed / 1.6));
-      if (report.impact > 0) {
-        const strength = Math.min(1, (report.impact * d.mid) / 1.2);
-        if (strength > 0.04) sound.tick(strength);
-        if (strength > 0.35 && phone && "vibrate" in navigator) navigator.vibrate?.(Math.round(6 + strength * 12));
+      sound.roll(rollLevel(speed));
+      const knock = knockLevel(report.impact * d.mid);
+      if (knock > 0) {
+        sound.knock(knock);
+        if (knock > 0.45 && phone && "vibrate" in navigator) navigator.vibrate?.(Math.round(6 + knock * 12));
       }
 
       const nearHole = Math.acos(Math.min(1, u[0] * course.hole[0] + u[1] * course.hole[1] + u[2] * course.hole[2])) < course.holeAngle * 1.1;

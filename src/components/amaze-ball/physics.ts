@@ -46,6 +46,20 @@ export type Course = {
 /** How big the ball, the walls and the hole are, as fractions of a cell. */
 export const PROPORTIONS = { ball: 0.25, wall: 0.085, hole: 0.34 };
 
+/** How much wider the gap between core and shell is than the ball. */
+export const GAP = 1.12;
+
+/**
+ * The core's radius and the radius the ball's centre runs at, as fractions
+ * of the shell's inner radius: the core is sized so the gap is just wider
+ * than the ball.
+ */
+export function radii(course: Course): { core: number; mid: number } {
+  const k = GAP * course.ball;
+  const core = (1 - k) / (1 + k);
+  return { core, mid: (core + 1) / 2 };
+}
+
 export function buildCourse(maze: Maze): Course {
   const cell = Math.PI / 2 / maze.grid.n;
   const ball = PROPORTIONS.ball * cell;
@@ -91,6 +105,14 @@ export const ROLLING = 5 / 7;
 const DAMPING = 0.8;
 /** How much of its speed into a wall the ball keeps as it bounces off. */
 const RESTITUTION = 0.32;
+/**
+ * Slower than this into a wall, radians per second, and the ball is resting
+ * on it rather than striking it: it stops dead and nothing is reported.
+ * Without this, a ball leaning on a wall under gravity bounced off it by a
+ * hair every frame, and each of those counted as a knock, which played as a
+ * constant faint ticking from a ball that was not moving.
+ */
+export const REST_SPEED = 0.25;
 /**
  * How much of the turning sphere's pull reaches the ball. A ball rolling on
  * a turning surface is carried along by it far more than a sliding one
@@ -172,6 +194,8 @@ function substep(ball: Ball, course: Course, forces: Forces, h: number, report: 
     push = addScaled(push, inward, g * press * 1.5);
   }
 
+  // A step's worth of gravity (and a little over) is resting, not striking.
+  const rest = Math.max(REST_SPEED, 1.5 * length(push) * ROLLING * h);
   v = addScaled(v, push, ROLLING * h);
   v = scale(v, Math.exp(-DAMPING * h));
   const sp = length(v);
@@ -186,7 +210,7 @@ function substep(ball: Ball, course: Course, forces: Forces, h: number, report: 
   for (let k = 0; k < pieces; k++) {
     u = normalize(addScaled(u, v, h / pieces));
     v = scale(normalize(tangent(v, u)), length(v));
-    ({ u, v } = collide(course, u, v, report));
+    ({ u, v } = collide(course, u, v, report, rest));
   }
 
   ball.u = u;
@@ -198,7 +222,7 @@ function substep(ball: Ball, course: Course, forces: Forces, h: number, report: 
 }
 
 /** Push the ball out of any wall it overlaps and bounce it off. */
-function collide(course: Course, u: V3, v: V3, report: StepReport): Ball {
+function collide(course: Course, u: V3, v: V3, report: StepReport, rest: number): Ball {
   // Twice, so a ball wedged in a corner settles against both walls.
   const limit = course.ball + course.wall;
   for (let pass = 0; pass < 2; pass++) {
@@ -214,7 +238,9 @@ function collide(course: Course, u: V3, v: V3, report: StepReport): Ball {
       const depth = limit - d;
       u = normalize(addScaled(scale(u, Math.cos(depth)), away, Math.sin(depth)));
       const into = dot(v, away);
-      if (into < 0) {
+      if (into < 0 && -into <= rest) {
+        v = addScaled(v, away, -into);
+      } else if (into < 0) {
         report.impact = Math.max(report.impact, -into);
         v = addScaled(v, away, -(1 + RESTITUTION) * into);
         // A little of the sideways speed is lost to the rub against the wall.
