@@ -43,13 +43,22 @@ export type SphereParts = {
 
 const vec = (v: V3) => new THREE.Vector3(v[0], v[1], v[2]);
 
+export type SphereOptions = {
+  /** Put the start and the hole in other cells of the same maze (the project cover does). */
+  start?: number;
+  end?: number;
+  /** Leave out the ring marking the start. */
+  startRing?: boolean;
+};
+
 /**
  * Build a level's maze ball. `steel` is the ball's material, shared, since
  * it carries the reflection the scene renders for it; it is not disposed
  * with the rest.
  */
-export function buildSphere(level: Level, seed: number, steel: THREE.Material): SphereParts {
-  const maze = generateMaze(level.n, seed);
+export function buildSphere(level: Level, seed: number, steel: THREE.Material, options: SphereOptions = {}): SphereParts {
+  const generated = generateMaze(level.n, seed);
+  const maze: Maze = { ...generated, start: options.start ?? generated.start, end: options.end ?? generated.end };
   const course = buildCourse(maze);
   const d = dimensions(course);
   const color = new THREE.Color(level.color);
@@ -135,7 +144,11 @@ export function buildSphere(level: Level, seed: number, steel: THREE.Material): 
   const startGroup = new THREE.Group();
   startGroup.add(startRing);
   startGroup.quaternion.copy(alongY(vec(course.start)));
-  add(startGroup);
+  if (options.startRing !== false) add(startGroup);
+  else {
+    startRing.geometry.dispose();
+    (startRing.material as THREE.Material).dispose();
+  }
 
   const ballMesh = add(new THREE.Mesh(new THREE.SphereGeometry(d.ball, 64, 48), steel));
   ballMesh.castShadow = true;

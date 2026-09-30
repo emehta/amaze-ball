@@ -104,6 +104,27 @@ npm run dev
 | `src/components/amaze-ball/store.ts` | What the browser remembers |
 | `src/components/amaze-ball/AmazeBall.tsx` | The page's controls and the solved card |
 
+## The project cover
+
+The card for Amaze Ball on eshaanm.net/projects is a 15.2 s loop rendered
+from this repo: the four balls in a line on a glossy black table, rolling
+one place at a time, right to left, each coming to rest in a pool of light
+while its maze turns under the steel ball until the hole comes round and
+the ball drops in. After the green one, the red one rolls in again.
+
+- `src/cover/choreography.ts`: every frame as numbers (where each ball
+  stands, how it is turned, where its steel ball is). The roll in is the
+  game's own physics; the solve follows the maze's corridors to a hole a
+  few cells on. Pure, and checked by `scripts/cover.test.mjs`: the loop
+  closes without a jump, the balls roll rather than slide and never touch,
+  and no steel ball passes through a wall.
+- `src/cover/stage.ts`, at `/cover`: the set, built from the same parts as
+  the game (`sphere.ts`), and `window.STAGE.seek(frame)`.
+- `scripts/render-cover.mjs <master.mkv> --master` renders every frame in
+  headless Chrome on the GPU at twice the card's size into a lossless
+  800x1000 master, and `scripts/encode-cover.sh <master.mkv> <out>` makes
+  the BT.709 H.264 clip and the WebP still the card uses.
+
 ## Where it lives
 
 The same `src/components/amaze-ball` files run inside

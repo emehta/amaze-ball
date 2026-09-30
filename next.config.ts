@@ -2,6 +2,8 @@ import type { NextConfig } from "next";
 
 /** The same baseline headers as the site it was carved out of. */
 const nextConfig: NextConfig = {
+  // The cover stage is screenshotted from the dev server; no badge in the frame.
+  devIndicators: false,
   async headers() {
     return [
       {
