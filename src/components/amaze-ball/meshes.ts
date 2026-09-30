@@ -290,12 +290,12 @@ export function holeDepthMaterial(hole: THREE.Vector3, holeAngle: number): THREE
  * highlights on a toy like this come from.
  */
 export const PLASTIC = {
-  roughness: 0.42,
+  roughness: 0.4,
   metalness: 0,
-  clearcoat: 0.45,
-  clearcoatRoughness: 0.1,
-  specularIntensity: 0.45,
-  envMapIntensity: 0.75,
+  clearcoat: 0.7,
+  clearcoatRoughness: 0.07,
+  specularIntensity: 0.5,
+  envMapIntensity: 1,
 } as const;
 
 /** The steel ball: polished, so almost all of what it shows is reflection. */

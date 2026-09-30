@@ -1,5 +1,4 @@
 import * as THREE from "three";
-import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import type { V3 } from "@/components/amaze-ball/vec";
 import type { Level } from "@/components/amaze-ball/levels";
 import type { Ball, Course } from "@/components/amaze-ball/physics";
@@ -26,6 +25,7 @@ import {
 } from "@/components/amaze-ball/meshes";
 import { createControls } from "@/components/amaze-ball/controls";
 import { createSound } from "@/components/amaze-ball/sound";
+import { studioEnvironment } from "@/components/amaze-ball/studio";
 import { knockLevel, rollLevel } from "@/components/amaze-ball/sound-cues";
 
 /**
@@ -91,11 +91,10 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const room = new RoomEnvironment();
-  const environment = pmrem.fromScene(room, 0).texture;
+  const studio = studioEnvironment(renderer);
+  const environment = studio.texture;
   scene.environment = environment;
-  scene.environmentIntensity = 0.75;
+  scene.environmentIntensity = 0.85;
 
   const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
   const towardCamera = new THREE.Vector3();
@@ -574,9 +573,7 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
       });
       steel.dispose();
       reflection.dispose();
-      environment.dispose();
-      pmrem.dispose();
-      room.dispose?.();
+      studio.dispose();
       renderer.dispose();
     },
   };
