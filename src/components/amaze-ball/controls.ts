@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { isTextEntry, ownsArrowKeys } from "@/components/amaze-ball/keys";
 
 /**
  * Turning the sphere by hand.
@@ -186,7 +187,9 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
     // Leave shortcuts alone (and macOS sends no keyup while Cmd is held,
     // so a key taken here would never be let go).
     if (event.metaKey || event.ctrlKey || event.altKey || !enabled) return;
-    if (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
+    // Arrows in the level picker move the selection, not the sphere; and
+    // nothing typed into a field is a turn.
+    if (event.key.startsWith("Arrow") ? ownsArrowKeys(event.target) : isTextEntry(event.target)) return;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "q", "e", "Q", "E"].includes(event.key)) {
       keys.add(event.key.toLowerCase());
       event.preventDefault();

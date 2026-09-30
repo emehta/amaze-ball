@@ -3,7 +3,7 @@ import type { Level } from "@/components/amaze-ball/levels";
 import type { Course } from "@/components/amaze-ball/physics";
 import type { Maze } from "@/components/amaze-ball/maze";
 import { across, cellAt, generateMaze } from "@/components/amaze-ball/maze";
-import { buildCourse, nearestOnArc, radii, step } from "@/components/amaze-ball/physics";
+import { buildCourse, holeFloor, nearestOnArc, radii, restingRadius, SHELL_RADIUS, step } from "@/components/amaze-ball/physics";
 import { GRAVITY, LEVELS } from "@/components/amaze-ball/levels";
 import {
   add,
@@ -58,7 +58,7 @@ const DROP = 24;
 /** Distance between the balls in the line, in shell radii. */
 export const SPACING = 3.05;
 /** The shell's outer radius: what rolls on the table. */
-export const RADIUS = 1.032;
+export const RADIUS = SHELL_RADIUS;
 
 /** Cells the steel ball travels on each level: about the same distance on each. */
 const PATH_CELLS: Record<string, number> = { easy: 5, medium: 7, hard: 9, expert: 11 };
@@ -295,11 +295,9 @@ export function buildTrack(level: Level, startTurn: Quat): BallTrack {
   }
   const end = m;
   const top = solve[solve.length - 1].ball;
-  const { core } = radii(course);
-  const holeDepth = Math.min(0.32, core * 0.4);
-  const d = course.ball * ((core + 1) / 2);
-  const running = 1 - d * 1.06;
-  const bottom = core * Math.cos(course.holeAngle) - holeDepth + d * 1.02;
+  const r = radii(course);
+  const running = restingRadius(r, "shell");
+  const bottom = holeFloor(r, course);
   // The drop: into the hole, faster as it goes, as in the game.
   for (let j = 0; j < DROP; j++) {
     const t = (j + 1) / DROP;

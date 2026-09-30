@@ -48,15 +48,6 @@ export function tangent(v: V3, u: V3): V3 {
   return addScaled(v, u, -dot(v, u));
 }
 
-/** Rotate `v` about the unit axis `k` by `angle` (Rodrigues). */
-export function rotate(v: V3, k: V3, angle: number): V3 {
-  const c = Math.cos(angle);
-  const s = Math.sin(angle);
-  const kv = cross(k, v);
-  const kd = dot(k, v) * (1 - c);
-  return [v[0] * c + kv[0] * s + k[0] * kd, v[1] * c + kv[1] * s + k[1] * kd, v[2] * c + kv[2] * s + k[2] * kd];
-}
-
 /** A unit quaternion as [x, y, z, w], the order three.js uses. */
 export type Quat = [number, number, number, number];
 

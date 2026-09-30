@@ -14,13 +14,20 @@ const { LEVELS, GRAVITY, DOWN } = await import("@/components/amaze-ball/levels")
 const V = await import("@/components/amaze-ball/vec");
 
 let failures = 0;
+const pending = [];
 function check(name, fn) {
+  const done = (error) => {
+    if (error) {
+      failures++;
+      console.log(`FAIL ${name}\n     ${error.message}`);
+    } else console.log(`ok   ${name}`);
+  };
   try {
-    fn();
-    console.log(`ok   ${name}`);
+    const result = fn();
+    if (result instanceof Promise) pending.push(result.then(() => done(), done));
+    else done();
   } catch (error) {
-    failures++;
-    console.log(`FAIL ${name}\n     ${error.message}`);
+    done(error);
   }
 }
 
@@ -342,6 +349,21 @@ check("a knock is as loud as it is hard, and soft ones are not heard", () => {
   assert.equal(rollLevel(3), 1);
 });
 
+// ---- the core's shading --------------------------------------------------
+
+const { createShadingSource } = await import("@/components/amaze-ball/shading-source");
+const { coreShading } = await import("@/components/amaze-ball/shading");
+
+check("the shading source answers with the maze's own shading, baking each maze once", async () => {
+  // Node has no Web Worker, so this is the path an old browser takes too.
+  const source = createShadingSource();
+  const first = source.get(6, 23);
+  assert.equal(source.get(6, 23), first, "asked again, the same bake");
+  const maze = generateMaze(6, 23);
+  assert.deepEqual(await first, coreShading(maze, buildCourse(maze)));
+  source.dispose();
+});
+
 // ---- the clock --------------------------------------------------------
 
 const W = await import("@/components/amaze-ball/stopwatch");
@@ -365,6 +387,7 @@ check("the clock never runs backwards, even if the time it is told does", () => 
   assert.equal(W.paused(w, 900).banked, 0);
 });
 
+await Promise.all(pending);
 if (failures) {
   console.log(`\n${failures} failed`);
   process.exit(1);

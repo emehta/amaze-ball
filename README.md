@@ -103,15 +103,36 @@ npm run dev
 
 | Path | What it is |
 | --- | --- |
-| `src/components/amaze-ball/maze.ts` | The cube-sphere grid, maze generation, walls as arcs, baked occlusion |
-| `src/components/amaze-ball/physics.ts` | The ball: gravity, the turning frame, walls, the hole |
+| `src/components/amaze-ball/maze.ts` | The cube-sphere grid, maze generation, walls as arcs, the occlusion bake |
+| `src/components/amaze-ball/physics.ts` | The ball: gravity, the turning frame, walls, the hole; the radii everything is measured in |
 | `src/components/amaze-ball/levels.ts` | The four levels, gravity, which way is down |
-| `src/components/amaze-ball/meshes.ts` | Walls, posts, materials, built to the physics' measurements |
-| `src/components/amaze-ball/game.ts` | The scene, the light, the loop |
-| `src/components/amaze-ball/controls.ts` | Arcball drag, twist, throw, keys |
-| `src/components/amaze-ball/sound.ts` | The synthesised sounds |
-| `src/components/amaze-ball/store.ts` | What the browser remembers |
-| `src/components/amaze-ball/AmazeBall.tsx` | The page's controls and the solved card |
+| `src/components/amaze-ball/meshes.ts` | Walls, posts and materials, built to the physics' measurements |
+| `src/components/amaze-ball/sphere.ts` | One maze ball: materials made once and repainted per maze, geometry per maze, and the shell |
+| `src/components/amaze-ball/stage.ts` | The set: renderer, studio light, camera fit, floor, the ball's reflection probe, drawing |
+| `src/components/amaze-ball/game.ts` | A run: the fixed-step loop, phases, pause, input, sound, what the page is told |
+| `src/components/amaze-ball/shading.ts`, `shading-source.ts`, `occlusion.worker.ts` | The core's shading, baked in a Web Worker, cached and prefetched |
+| `src/components/amaze-ball/controls.ts`, `keys.ts` | Drag, trackpad, twist, throw, keys; whose a key press is |
+| `src/components/amaze-ball/sound.ts`, `sound-cues.ts` | The synthesised sounds; when one plays, and how loud |
+| `src/components/amaze-ball/stopwatch.ts` | The run's clock, counting only while the game is played |
+| `src/components/amaze-ball/studio.ts` | The studio the sphere is lit and reflected in |
+| `src/components/amaze-ball/store.ts`, `theme.ts` | What the browser remembers; light and dark, set before the first frame |
+| `src/components/amaze-ball/AmazeBall.tsx` | The page: clock, pause and reset, levels, buttons, the cards |
+
+## Performance
+
+Measured on an M1 Pro (Chrome, Metal), Expert level, the whole draw:
+
+| | 2560x1600 | 1280x800 |
+| --- | --- | --- |
+| A frame | 4.7 ms | 4.8 ms at 2x pixel ratio |
+| Switching level (maze already baked) | 16 to 18 ms, no shader compiled | |
+
+A frame is drawn only when something on screen moved, so a paused game or
+a ball at rest draws nothing. The steel ball is a plain mirror (a PBR
+material had its reflection prefiltered every frame); the shell reflects
+rather than refracts (refraction rendered the scene a second time every
+frame); materials outlive mazes, so switching level links no shaders; and
+the shading bake runs in a worker, so it never blocks the page.
 
 ## The project cover
 

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { Reflector } from "three/examples/jsm/objects/Reflector.js";
 import type { SphereParts } from "@/components/amaze-ball/sphere";
-import { buildShell, buildSphere } from "@/components/amaze-ball/sphere";
+import { buildShell, buildSphere, createSphereMaterials } from "@/components/amaze-ball/sphere";
 import { steelMaterial } from "@/components/amaze-ball/meshes";
 import { studioEnvironment } from "@/components/amaze-ball/studio";
 import { buildTracks, frameAt, FPS, FRAMES, RADIUS } from "@/cover/choreography";
@@ -194,7 +194,8 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]): S
     scene.add(cube);
     const steel = steelMaterial();
     steel.envMap = reflection.texture;
-    const parts = buildSphere(track.level, track.seed, steel, { start: track.maze.start, end: track.maze.end, startRing: false });
+    // Four balls on the table at once: a set of materials each.
+    const parts = buildSphere(track.level, track.seed, createSphereMaterials(steel), { start: track.maze.start, end: track.maze.end, startRing: false });
     const holder = new THREE.Group();
     // Refractive: offline, the cost of refraction is only render time.
     holder.add(parts.group, buildShell(true));

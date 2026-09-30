@@ -1,3 +1,5 @@
+import { seededRandom } from "@/components/amaze-ball/random";
+
 /**
  * The sounds of a steel ball in a plastic maze, made in the browser rather
  * than loaded.
@@ -99,17 +101,6 @@ export function noiseBuffer(ctx: BufferMaker, seconds: number, random: () => num
   return buffer;
 }
 
-/** Numbers from a fixed seed, so the same knocks are rendered every time. */
-export function seeded(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const VOLUME = 0.8;
 
@@ -179,7 +170,7 @@ export function createSound(): Sound {
   let muted = false;
   let lastKnock = 0;
   let rolling = 0;
-  const jitter = seeded(7);
+  const jitter = seededRandom(7);
 
   const wake = () => {
     claimPlaybackSession();
@@ -212,7 +203,7 @@ export function createSound(): Sound {
     master.gain.value = muted ? 0 : VOLUME;
     master.connect(limiter).connect(ctx.destination);
 
-    const random = seeded(11);
+    const random = seededRandom(11);
     knocks = [0, 1, 2, 3, 4, 5].map(() => strike(ctx, KNOCK, 0.07, random));
     clonk = strike(ctx, CLONK, 0.03, random);
 

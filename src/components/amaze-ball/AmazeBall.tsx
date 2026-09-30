@@ -1,12 +1,13 @@
 "use client";
 
-import type { ReactNode } from "react";
-import { useEffect, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from "react";
+import { useEffect, useEffectEvent, useRef, useState, useSyncExternalStore } from "react";
 import { ArrowCounterClockwise, Moon, Pause, Play, Shuffle, SpeakerHigh, SpeakerSlash, Sun } from "@phosphor-icons/react";
 import type { Game } from "@/components/amaze-ball/game";
 import type { LevelId } from "@/components/amaze-ball/levels";
 import type { Theme } from "@/components/amaze-ball/theme";
 import { createGame } from "@/components/amaze-ball/game";
+import { isTextEntry, spacePresses } from "@/components/amaze-ball/keys";
 import { LEVELS, levelById } from "@/components/amaze-ball/levels";
 import { bestKey, formatTime, readStored, writeStored } from "@/components/amaze-ball/store";
 import { BACKDROP, systemTheme, THEME_ATTRIBUTE } from "@/components/amaze-ball/theme";
@@ -16,48 +17,47 @@ export const APP_NAME = "Amaze Ball";
 
 type Status = "ready" | "playing" | "paused" | "solved";
 
-/** Where a key is text being typed, not a shortcut. */
-const typing = (target: EventTarget | null) =>
-  target instanceof HTMLElement && (/^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName) || target.isContentEditable);
-
-/** Space already presses a focused button or link; it is a shortcut only elsewhere. */
-const pressesControl = (target: EventTarget | null) => target instanceof HTMLElement && /^(BUTTON|A)$/.test(target.tagName);
+/** The system's light or dark, as a store React can read (and follow as it changes). */
+const DARK_QUERY = "(prefers-color-scheme: dark)";
+function subscribeToScheme(onChange: () => void) {
+  const query = window.matchMedia(DARK_QUERY);
+  query.addEventListener("change", onChange);
+  return () => query.removeEventListener("change", onChange);
+}
+const lightOnTheServer = (): Theme => "light";
 
 /**
- * A modal card over the game. Focus moves into it when it opens (to the
- * control marked `data-autofocus`), stays in it while open, and goes back
- * to where it was when it closes.
+ * A modal card over the game, as a native <dialog>: shown modal, so the page
+ * behind it is inert and Escape cancels it, with the focus on the control
+ * marked `data-autofocus`, and back where it was when it closes.
  */
-function Dialog({ label, children }: { label: string; children: ReactNode }) {
-  const ref = useRef<HTMLElement | null>(null);
+function Dialog({ label, onCancel, children }: { label: string; onCancel(): void; children: ReactNode }) {
+  const ref = useRef<HTMLDialogElement | null>(null);
 
   useEffect(() => {
+    const dialog = ref.current;
+    if (!dialog) return;
     const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    ref.current?.querySelector<HTMLElement>("[data-autofocus]")?.focus();
-    return () => opener?.focus();
+    if (!dialog.open) dialog.showModal();
+    dialog.querySelector<HTMLElement>("[data-autofocus]")?.focus();
+    return () => {
+      if (dialog.open) dialog.close();
+      opener?.focus();
+    };
   }, []);
 
-  const keepFocus = (event: React.KeyboardEvent) => {
-    if (event.key !== "Tab" || !ref.current) return;
-    const stops = [...ref.current.querySelectorAll<HTMLElement>("button:not([disabled])")];
-    if (stops.length === 0) return;
-    const first = stops[0];
-    const last = stops[stops.length - 1];
-    if (event.shiftKey && document.activeElement === first) {
-      event.preventDefault();
-      last.focus();
-    } else if (!event.shiftKey && document.activeElement === last) {
-      event.preventDefault();
-      first.focus();
-    }
-  };
-
   return (
-    <div className={styles.dialogLayer}>
-      <section ref={ref} className={styles.dialog} role="dialog" aria-modal="true" aria-label={label} onKeyDown={keepFocus}>
-        {children}
-      </section>
-    </div>
+    <dialog
+      ref={ref}
+      className={styles.dialog}
+      aria-label={label}
+      onCancel={(event) => {
+        event.preventDefault();
+        onCancel();
+      }}
+    >
+      {children}
+    </dialog>
   );
 }
 
@@ -73,6 +73,8 @@ export default function AmazeBall() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const gameRef = useRef<Game | null>(null);
   const clockRef = useRef<HTMLSpanElement | null>(null);
+  const levelRefs = useRef<(HTMLButtonElement | null)[]>([]);
+  const secondsRef = useRef(0);
 
   const [initial] = useState(readStored);
   const [levelId, setLevelId] = useState<LevelId>(initial.level);
@@ -81,41 +83,35 @@ export default function AmazeBall() {
   const [muted, setMuted] = useState(initial.muted);
   const [played, setPlayed] = useState(initial.played);
   const [themeChoice, setThemeChoice] = useState<Theme | null>(initial.theme);
-  const [system, setSystem] = useState<Theme>(systemTheme);
+  const system = useSyncExternalStore(subscribeToScheme, systemTheme, lightOnTheServer);
   const theme = themeChoice ?? system;
   const [status, setStatus] = useState<Status>("ready");
   const [result, setResult] = useState<{ seconds: number; record: boolean } | null>(null);
   const [pausedAt, setPausedAt] = useState(0);
   const [holeHint, setHoleHint] = useState(false);
   const [soundLocked, setSoundLocked] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
   // Safari is the one browser that reports a trackpad twist to a page.
   const [trackpadTwist] = useState(() => "GestureEvent" in window);
-  const secondsRef = useRef(0);
 
   const level = levelById(levelId);
   const seed = seeds[levelId];
   const key = bestKey(levelId, seed);
   const bestHere = best[key];
-  const keyRef = useRef(key);
-  const bestRef = useRef(best);
-
-  useEffect(() => {
-    keyRef.current = key;
-    bestRef.current = best;
-  }, [key, best]);
 
   useEffect(() => {
     writeStored({ level: levelId, seeds, best, muted, played, theme: themeChoice });
   }, [levelId, seeds, best, muted, played, themeChoice]);
 
-  // Until a choice is made, follow the system as it changes.
-  useEffect(() => {
-    const query = window.matchMedia("(prefers-color-scheme: dark)");
-    const onChange = () => setSystem(query.matches ? "dark" : "light");
-    query.addEventListener("change", onChange);
-    return () => query.removeEventListener("change", onChange);
-  }, []);
+  // What the game tells the page, reading the page's latest state.
+  const onSolved = useEffectEvent((seconds: number) => {
+    const previous = best[key];
+    const record = previous === undefined || seconds < previous;
+    if (record) setBest((b) => ({ ...b, [key]: seconds }));
+    setResult({ seconds, record: record && previous !== undefined });
+    setStatus("solved");
+  });
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -135,22 +131,13 @@ export default function AmazeBall() {
           secondsRef.current = seconds;
           if (clockRef.current) clockRef.current.textContent = formatTime(seconds);
         },
-        onHoleHint(show) {
-          setHoleHint(show);
-        },
-        onSoundLocked(locked) {
-          setSoundLocked(locked);
-        },
-        onSolved(seconds) {
-          const previous = bestRef.current[keyRef.current];
-          const record = previous === undefined || seconds < previous;
-          if (record) setBest((b) => ({ ...b, [keyRef.current]: seconds }));
-          setResult({ seconds, record: record && previous !== undefined });
-          setStatus("solved");
-        },
+        onHoleHint: setHoleHint,
+        onSoundLocked: setSoundLocked,
+        onSolved: (seconds) => onSolved(seconds),
+        onError: setFailure,
       });
     } catch {
-      // No WebGL: the fallback message below says so.
+      // No WebGL at all: the stylesheet shows the message under the canvas.
       canvas.dataset.failed = "true";
       return;
     }
@@ -164,6 +151,11 @@ export default function AmazeBall() {
   useEffect(() => {
     gameRef.current?.load(level, seed);
   }, [level, seed]);
+
+  // Every level's maze baked ahead, so switching level never waits.
+  useEffect(() => {
+    for (const l of LEVELS) gameRef.current?.prefetch(l, seeds[l.id]);
+  }, [seeds]);
 
   useEffect(() => {
     gameRef.current?.setMuted(muted);
@@ -242,28 +234,46 @@ export default function AmazeBall() {
     setSeeds((s) => ({ ...s, [levelId]: Math.floor(Math.random() * 1_000_000) }));
   };
 
-  // P or Space pauses and resumes, Escape pauses (or resumes), R resets.
-  const keyActions = useRef({ pause, resume, reset, status });
-  useEffect(() => {
-    keyActions.current = { pause, resume, reset, status };
+  // The level picker is a radio group: one stop for Tab, and the arrows,
+  // Home and End move the choice (and the focus) along it.
+  const onLevelKey = (event: ReactKeyboardEvent) => {
+    const at = LEVELS.findIndex((l) => l.id === levelId);
+    const to =
+      event.key === "ArrowRight" || event.key === "ArrowDown"
+        ? (at + 1) % LEVELS.length
+        : event.key === "ArrowLeft" || event.key === "ArrowUp"
+          ? (at - 1 + LEVELS.length) % LEVELS.length
+          : event.key === "Home"
+            ? 0
+            : event.key === "End"
+              ? LEVELS.length - 1
+              : -1;
+    if (to < 0) return;
+    event.preventDefault();
+    chooseLevel(LEVELS[to].id);
+    levelRefs.current[to]?.focus();
+  };
+
+  // P or Space pauses and resumes, Escape pauses, R resets. Escape in a card
+  // is the card's own (it resumes, or plays again).
+  const onKey = useEffectEvent((event: KeyboardEvent) => {
+    if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || isTextEntry(event.target)) return;
+    const key = event.key.toLowerCase();
+    if (key === "escape" && document.querySelector("dialog[open]")) return;
+    if (key === "escape" || key === "p" || (key === " " && !spacePresses(event.target))) {
+      if (status === "playing") pause();
+      else if (status === "paused") resume();
+      else return;
+      event.preventDefault();
+    } else if (key === "r" && status !== "ready") {
+      reset();
+      event.preventDefault();
+    }
   });
   useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.metaKey || event.ctrlKey || event.altKey || event.repeat || typing(event.target)) return;
-      const { pause: p, resume: r, reset: back, status: now } = keyActions.current;
-      const key = event.key.toLowerCase();
-      if (key === "escape" || key === "p" || (key === " " && !pressesControl(event.target))) {
-        if (now === "playing") p();
-        else if (now === "paused") r();
-        else return;
-        event.preventDefault();
-      } else if (key === "r" && now !== "ready") {
-        back();
-        event.preventDefault();
-      }
-    };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    const listener = (event: KeyboardEvent) => onKey(event);
+    window.addEventListener("keydown", listener);
+    return () => window.removeEventListener("keydown", listener);
   }, []);
 
   const next = LEVELS[LEVELS.findIndex((l) => l.id === levelId) + 1];
@@ -274,7 +284,7 @@ export default function AmazeBall() {
       <canvas
         ref={canvasRef}
         className={styles.canvas}
-        data-paused={status === "paused"}
+        role="img"
         aria-label={`${APP_NAME}: the ${level.name} maze, inside a clear ball. Scroll or drag to turn it, or use the arrow keys, and Q and E to twist. P pauses, R resets.`}
       />
       <p className={styles.noWebgl}>This game needs WebGL, which this browser has turned off.</p>
@@ -336,13 +346,17 @@ export default function AmazeBall() {
       </div>
 
       <footer className={styles.bottom}>
-        <div className={styles.levels} role="radiogroup" aria-label="Level">
-          {LEVELS.map((l) => (
+        <div className={styles.levels} role="radiogroup" aria-label="Level" onKeyDown={onLevelKey}>
+          {LEVELS.map((l, i) => (
             <button
               key={l.id}
+              ref={(el) => {
+                levelRefs.current[i] = el;
+              }}
               type="button"
               role="radio"
               aria-checked={l.id === levelId}
+              tabIndex={l.id === levelId ? 0 : -1}
               className={styles.level}
               data-active={l.id === levelId}
               onClick={() => chooseLevel(l.id)}
@@ -360,7 +374,7 @@ export default function AmazeBall() {
             type="button"
             className={styles.icon}
             onClick={() => setMuted((m) => !m)}
-            aria-label={muted ? "Turn sound on" : "Turn sound off"}
+            aria-label="Sound"
             aria-pressed={!muted}
             title={muted ? "Sound off" : "Sound on"}
           >
@@ -388,8 +402,22 @@ export default function AmazeBall() {
         </div>
       </footer>
 
-      {status === "paused" ? (
-        <Dialog label="Paused">
+      {failure ? (
+        // Something the page cannot recover from: in front of everything,
+        // and nothing to do but reload.
+        // Keyed, each card: in one place in the tree, React would otherwise
+        // reuse the open one for the next, and never move the focus to it.
+        <Dialog key="stopped" label="Amaze Ball stopped" onCancel={() => {}}>
+          <p className={styles.dialogLabel}>Stopped</p>
+          <p className={styles.dialogMessage}>{failure}</p>
+          <div className={styles.dialogActions}>
+            <button type="button" className={styles.primary} onClick={() => window.location.reload()} data-autofocus>
+              Reload
+            </button>
+          </div>
+        </Dialog>
+      ) : status === "paused" ? (
+        <Dialog key="paused" label="Paused" onCancel={resume}>
           <p className={styles.dialogLabel}>Paused</p>
           <p className={styles.dialogTime}>{formatTime(pausedAt)}</p>
           <p className={styles.dialogNote}>{level.name}</p>
@@ -402,10 +430,8 @@ export default function AmazeBall() {
             </button>
           </div>
         </Dialog>
-      ) : null}
-
-      {status === "solved" && result ? (
-        <Dialog label="Solved">
+      ) : status === "solved" && result ? (
+        <Dialog key="solved" label="Solved" onCancel={reset}>
           <p className={styles.dialogLabel}>{result.record ? "New best" : "Solved"}</p>
           <p className={styles.dialogTime}>{formatTime(result.seconds)}</p>
           <p className={styles.dialogNote}>

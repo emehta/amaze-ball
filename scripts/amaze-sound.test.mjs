@@ -9,6 +9,7 @@
 import assert from "node:assert/strict";
 
 const S = await import("@/components/amaze-ball/sound");
+const { seededRandom } = await import("@/components/amaze-ball/random");
 
 let failures = 0;
 function check(name, fn) {
@@ -51,8 +52,8 @@ const rms = (samples, from = 0, to = samples.length) => {
   return Math.sqrt(sum / Math.max(1, to - from));
 };
 
-const knock = S.strike(context, S.KNOCK, 0.07, S.seeded(11)).getChannelData(0);
-const clonk = S.strike(context, S.CLONK, 0.03, S.seeded(11)).getChannelData(0);
+const knock = S.strike(context, S.KNOCK, 0.07, seededRandom(11)).getChannelData(0);
+const clonk = S.strike(context, S.CLONK, 0.03, seededRandom(11)).getChannelData(0);
 
 check("a knock is short and dry: gone within 80 ms, no ring left at its end", () => {
   const peak = Math.max(...knock.map(Math.abs));
@@ -90,7 +91,7 @@ check("the ball landing in the hole is lower and heavier than a knock", () => {
 });
 
 check("the roll's noise is noise: level, centred, and not silent", () => {
-  const noise = S.noiseBuffer(context, 1, S.seeded(3)).getChannelData(0);
+  const noise = S.noiseBuffer(context, 1, seededRandom(3)).getChannelData(0);
   const level = rms(noise);
   assert.ok(level > 0.05 && level < 0.5, `rms ${level.toFixed(3)}`);
   const mean = noise.reduce((a, b) => a + b, 0) / noise.length;

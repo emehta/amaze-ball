@@ -49,15 +49,39 @@ export const PROPORTIONS = { ball: 0.25, wall: 0.085, hole: 0.34 };
 /** How much wider the gap between core and shell is than the ball. */
 export const GAP = 1.12;
 
-/**
- * The core's radius and the radius the ball's centre runs at, as fractions
- * of the shell's inner radius: the core is sized so the gap is just wider
- * than the ball.
- */
-export function radii(course: Course): { core: number; mid: number } {
+/** The clear shell's outer radius. Its inner radius is 1, the unit of every length here. */
+export const SHELL_RADIUS = 1.032;
+
+/** How close the ball's centre comes to the shell and to the core, in ball radii. */
+const CLEAR_OF_SHELL = 1.06;
+const CLEAR_OF_CORE = 1.02;
+
+export type Radii = {
+  /** The core's radius: sized so the gap is just wider than the ball. */
+  core: number;
+  /** The radius the ball's centre runs at, midway across the gap. */
+  mid: number;
+  /** The ball's own radius. */
+  ball: number;
+  /** How deep the hole goes into the core. */
+  holeDepth: number;
+};
+
+export function radii(course: Course): Radii {
   const k = GAP * course.ball;
   const core = (1 - k) / (1 + k);
-  return { core, mid: (core + 1) / 2 };
+  const mid = (core + 1) / 2;
+  return { core, mid, ball: course.ball * mid, holeDepth: Math.min(0.32, core * 0.4) };
+}
+
+/** Where the ball's centre is as it rests on the shell (gravity outward) or on the core (inward). */
+export function restingRadius(r: Radii, against: "shell" | "core"): number {
+  return against === "shell" ? 1 - r.ball * CLEAR_OF_SHELL : r.core + r.ball * CLEAR_OF_CORE;
+}
+
+/** Where the ball's centre is at the bottom of the hole, along the hole's axis. */
+export function holeFloor(r: Radii, course: Course): number {
+  return r.core * Math.cos(course.holeAngle) - r.holeDepth + r.ball * CLEAR_OF_CORE;
 }
 
 export function buildCourse(maze: Maze): Course {

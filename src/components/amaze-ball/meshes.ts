@@ -1,7 +1,10 @@
 import * as THREE from "three";
+import type { V3 } from "@/components/amaze-ball/vec";
 import type { Arc } from "@/components/amaze-ball/maze";
 import type { Course } from "@/components/amaze-ball/physics";
-import { radii } from "@/components/amaze-ball/physics";
+import { radii, SHELL_RADIUS } from "@/components/amaze-ball/physics";
+
+export { SHELL_RADIUS };
 
 /**
  * The toy's parts, built to the course's measurements.
@@ -37,7 +40,7 @@ export function dimensions(course: Course): Dimensions {
     wallBase: core - 0.02,
     wallTop: 1 - ball * 0.06,
     shellInner: 1,
-    shellOuter: 1.032,
+    shellOuter: SHELL_RADIUS,
   };
 }
 
@@ -181,6 +184,11 @@ export function occlusionTexture(data: Uint8Array, width: number, height: number
   return texture;
 }
 
+/** A physics vector (a plain tuple) as a three.js one. */
+export function toVector3(v: V3): THREE.Vector3 {
+  return new THREE.Vector3(v[0], v[1], v[2]);
+}
+
 const UP = new THREE.Vector3(0, 1, 0);
 
 /** Turns something built up the y axis to stand along `dir` instead. */
@@ -235,6 +243,26 @@ export function contactShadowTexture(): THREE.Texture {
   return texture;
 }
 
+/** The uniforms the core's shaders add: where the hole is, and the core's shading. */
+type CoreUniforms = {
+  holeDir: { value: THREE.Vector3 };
+  holeCos: { value: number };
+  coreOcclusion?: { value: THREE.Texture };
+};
+
+/**
+ * Point a core material (or its shadow's) at another hole and shading,
+ * without compiling anything: these are uniforms, so a level switch that
+ * uses this costs no shader link.
+ */
+export function aimCore(material: THREE.Material, hole: THREE.Vector3, holeAngle: number, occlusion?: THREE.Texture): void {
+  const uniforms = material.userData.core as CoreUniforms | undefined;
+  if (!uniforms) throw new Error("not a core material");
+  uniforms.holeDir.value.copy(hole).normalize();
+  uniforms.holeCos.value = Math.cos(holeAngle);
+  if (occlusion && uniforms.coreOcclusion) uniforms.coreOcclusion.value = occlusion;
+}
+
 /**
  * The core's plastic, with a round hole cut through it where the maze ends.
  * The hole is cut in the fragment shader, by direction from the centre, so
@@ -250,11 +278,12 @@ export function coreMaterial(
     ...PLASTIC,
     color,
   });
-  const uniforms = {
+  const uniforms: Required<CoreUniforms> = {
     holeDir: { value: hole.clone().normalize() },
     holeCos: { value: Math.cos(holeAngle) },
     coreOcclusion: { value: occlusion },
   };
+  material.userData.core = uniforms;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.holeDir = uniforms.holeDir;
     shader.uniforms.holeCos = uniforms.holeCos;
@@ -293,7 +322,8 @@ export function coreMaterial(
  */
 export function holeDepthMaterial(hole: THREE.Vector3, holeAngle: number): THREE.MeshDepthMaterial {
   const material = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
-  const uniforms = { holeDir: { value: hole.clone().normalize() }, holeCos: { value: Math.cos(holeAngle) } };
+  const uniforms: CoreUniforms = { holeDir: { value: hole.clone().normalize() }, holeCos: { value: Math.cos(holeAngle) } };
+  material.userData.core = uniforms;
   material.onBeforeCompile = (shader) => {
     shader.uniforms.holeDir = uniforms.holeDir;
     shader.uniforms.holeCos = uniforms.holeCos;
