@@ -176,13 +176,16 @@ export function buildSphere(level: Level, seed: number, steel: THREE.Material, o
   return { level, maze, course, d, group, ballMesh, ghost, holeGhost, holeDepth, dispose };
 }
 
-/** The clear shell and the seam where its two halves were welded. */
-export function buildShell(): THREE.Group {
+/**
+ * The clear shell and the seam where its two halves were welded.
+ * `refractive` for the offline cover only (see shellMaterial).
+ */
+export function buildShell(refractive = false): THREE.Group {
   const group = new THREE.Group();
-  const shell = new THREE.Mesh(new THREE.SphereGeometry(1.032, 128, 96), shellMaterial());
+  const shell = new THREE.Mesh(new THREE.SphereGeometry(1.032, 128, 96), shellMaterial(refractive));
   shell.renderOrder = 2;
   shell.layers.set(1);
-  const seam = new THREE.Mesh(new THREE.TorusGeometry(1.032, 0.0065, 12, 256), seamMaterial());
+  const seam = new THREE.Mesh(new THREE.TorusGeometry(1.032, 0.0065, 12, 256), seamMaterial(refractive));
   seam.rotation.x = Math.PI / 2;
   seam.layers.set(1);
   group.add(shell, seam);

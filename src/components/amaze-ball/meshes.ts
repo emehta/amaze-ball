@@ -330,32 +330,88 @@ export function steelMaterial(roughness = 0.05): THREE.MeshPhysicalMaterial {
   });
 }
 
-/** The clear acrylic shell. */
-export function shellMaterial(): THREE.MeshPhysicalMaterial {
+/**
+ * The polished steel ball, for the game: a mirror of the cube map rendered
+ * from where the ball sits, tinted a shade toward steel.
+ *
+ * Deliberately not a PBR material. three.js prefilters any cube map given to
+ * one (PMREM, eighteen passes) every time it is rendered again, which for a
+ * reflection rendered every frame cost 5 ms of a 12 ms frame; a ball this
+ * polished needs no blur, so it samples the cube map as it is.
+ */
+export function mirrorMaterial(reflection: THREE.Texture): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    color: new THREE.Color("#e4e5e8"),
+    envMap: reflection,
+    combine: THREE.MultiplyOperation,
+    reflectivity: 1,
+  });
+}
+
+/**
+ * The clear acrylic shell.
+ *
+ * By default not refractive: a shell a millimetre thick bends nothing you
+ * could see, and refraction makes three.js render the whole scene again
+ * into a second, multisampled, mipmapped target every frame (4 ms and about
+ * 240 MB at 2560 by 1600). Instead the shell draws only what it reflects,
+ * added over the maze (black body, blended one to one-minus-alpha), which
+ * keeps the bright rim and the softboxes. The project cover, rendered
+ * offline, uses the refractive version.
+ */
+export function shellMaterial(refractive = false): THREE.MeshPhysicalMaterial {
+  if (refractive) {
+    return new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color("#ffffff"),
+      metalness: 0,
+      roughness: 0,
+      transmission: 1,
+      thickness: 0.012,
+      ior: 1.49,
+      specularIntensity: 1,
+      attenuationColor: new THREE.Color("#f4f8fb"),
+      attenuationDistance: 4,
+      // Nothing behind the shell needs hiding by it, and the x-ray marks
+      // inside must still find the depth of what is really in front of them.
+      depthWrite: false,
+    });
+  }
   return new THREE.MeshPhysicalMaterial({
-    color: new THREE.Color("#ffffff"),
+    color: new THREE.Color("#000000"),
     metalness: 0,
     roughness: 0,
-    transmission: 1,
-    thickness: 0.012,
     ior: 1.49,
     specularIntensity: 1,
-    attenuationColor: new THREE.Color("#f4f8fb"),
-    attenuationDistance: 4,
-    // Nothing behind the shell needs hiding by it, and the x-ray marks
-    // inside must still find the depth of what is really in front of them.
+    transparent: true,
+    opacity: SHELL_HAZE,
+    blending: THREE.CustomBlending,
+    blendSrc: THREE.OneFactor,
+    blendDst: THREE.OneMinusSrcAlphaFactor,
+    premultipliedAlpha: false,
     depthWrite: false,
   });
 }
 
+/** How much the shell dims what is behind it: the faint haze of real acrylic. */
+const SHELL_HAZE = 0.05;
+
 /** The seam where the shell's two halves were welded. */
-export function seamMaterial(): THREE.MeshPhysicalMaterial {
+export function seamMaterial(refractive = false): THREE.MeshPhysicalMaterial {
+  if (refractive) {
+    return new THREE.MeshPhysicalMaterial({
+      color: new THREE.Color("#ffffff"),
+      roughness: 0.22,
+      transmission: 0.55,
+      thickness: 0.02,
+      ior: 1.49,
+    });
+  }
   return new THREE.MeshPhysicalMaterial({
     color: new THREE.Color("#ffffff"),
-    roughness: 0.22,
-    transmission: 0.55,
-    thickness: 0.02,
-    ior: 1.49,
+    roughness: 0.25,
+    transparent: true,
+    opacity: 0.6,
+    depthWrite: false,
   });
 }
 

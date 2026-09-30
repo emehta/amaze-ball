@@ -9,7 +9,7 @@ import type { SphereParts } from "@/components/amaze-ball/sphere";
 import type { Stopwatch } from "@/components/amaze-ball/stopwatch";
 import { DROP_PRESS, newBall, step } from "@/components/amaze-ball/physics";
 import { DOWN, GRAVITY } from "@/components/amaze-ball/levels";
-import { contactShadowTexture, lightPoolTexture, steelMaterial } from "@/components/amaze-ball/meshes";
+import { contactShadowTexture, lightPoolTexture, mirrorMaterial } from "@/components/amaze-ball/meshes";
 import { buildShell, buildSphere } from "@/components/amaze-ball/sphere";
 import { createControls } from "@/components/amaze-ball/controls";
 import { createSound } from "@/components/amaze-ball/sound";
@@ -103,9 +103,13 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
-  let studios = { light: studioEnvironment(renderer, false), dark: studioEnvironment(renderer, true) };
+  // One generator for every studio, and the dark one made only when first
+  // shown: each is a 6 MB target, and each generator compiles its shaders.
+  const generator = new THREE.PMREMGenerator(renderer);
+  let studios: Partial<Record<Theme, THREE.WebGLRenderTarget>> = {};
+  const studio = (which: Theme) => (studios[which] ??= studioEnvironment(renderer, which === "dark", generator));
   let theme: Theme = "light";
-  scene.environment = studios.light.texture;
+  scene.environment = studio("light").texture;
   scene.environmentIntensity = 0.85;
 
   const camera = new THREE.PerspectiveCamera(28, 1, 0.1, 50);
@@ -163,8 +167,7 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   });
   const cubeCamera = new THREE.CubeCamera(0.004, 6, reflection);
   scene.add(cubeCamera);
-  const steel = steelMaterial();
-  steel.envMap = reflection.texture;
+  const steel = mirrorMaterial(reflection.texture);
 
   // The state of the run.
   let parts: SphereParts | null = null;
@@ -256,6 +259,8 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   const resize = () => {
     const width = canvas.clientWidth || window.innerWidth;
     const height = canvas.clientHeight || window.innerHeight;
+    // The ratio changes when the window moves to another screen.
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
     // Fit the sphere into the space between the controls, with air round it.
@@ -270,11 +275,12 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     // Then move the picture so its middle is the middle of that space.
     camera.setViewOffset(width, height, 0, height / 2 - (CLEAR_TOP + room / 2), width, height);
     camera.updateProjectionMatrix();
-    needsRender = true;
+    // Resizing clears the canvas: draw again now, not a frame later, or
+    // every step of a resize flashes empty.
+    if (parts && !contextLost) draw();
+    else needsRender = true;
   };
-  resize();
-  const observer = new ResizeObserver(resize);
-  observer.observe(canvas);
+  const observer = new ResizeObserver(() => resize());
 
   const setHint = (show: boolean) => {
     if (show === hintShown) return;
@@ -424,16 +430,22 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     const hole = parts.course.hole;
     showIfBehind(holeScratch.set(hole[0], hole[1], hole[2]), parts.holeGhost);
 
-    // The ball's reflection, lit by the last shadows (it is drawn with the
-    // ball hidden, and the ball must shade the maze), then the frame with
-    // this frame's. Not before a first frame has made a shadow map to read.
+    // The ball's reflection is rendered with the ball hidden, from the last
+    // shadows (the ball must shade the maze in the main frame, so it cannot
+    // be in the map yet). The very first draw makes a shadow map first, or
+    // the reflection would read a texture that is not there yet; after that,
+    // on a phone, the reflection keeps up every other drawn frame.
     rendered++;
-    if (rendered > 2 && (!phone || rendered % 2 === 0)) {
+    if (rendered === 1) {
+      renderer.shadowMap.needsUpdate = true;
+      renderer.render(scene, camera);
+    }
+    if (rendered === 1 || !phone || rendered % 2 === 0) {
       parts.ballMesh.visible = false;
       // The ball reflects the lit studio in either theme: in the black one a
       // mirror sees almost nothing, and the ball read as a black marble.
       const background = scene.background;
-      scene.background = studios.light.texture;
+      scene.background = studio("light").texture;
       sphere.updateMatrixWorld();
       cubeCamera.position.copy(parts.ballMesh.position).applyMatrix4(sphere.matrixWorld);
       cubeCamera.update(renderer, scene);
@@ -501,6 +513,8 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     shownBall.copy(parts.ballMesh.position);
     draw();
   };
+  resize();
+  observer.observe(canvas);
   raf = requestAnimationFrame(frame);
 
   const pause = () => {
@@ -540,10 +554,9 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     contextLost = true;
   };
   const onContextRestored = () => {
-    studios.light.dispose();
-    studios.dark.dispose();
-    studios = { light: studioEnvironment(renderer, false), dark: studioEnvironment(renderer, true) };
-    scene.environment = studios[theme].texture;
+    for (const target of Object.values(studios)) target?.dispose();
+    studios = {};
+    scene.environment = studio(theme).texture;
     contextLost = false;
     rendered = 0;
     needsRender = true;
@@ -559,7 +572,7 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     setTheme(value) {
       theme = value;
       const dark = value === "dark";
-      scene.environment = studios[value].texture;
+      scene.environment = studio(value).texture;
       pool.visible = dark;
       (floor.material as THREE.MeshBasicMaterial).opacity = dark ? 0.85 : 1;
       fill.intensity = dark ? 0.3 : 0.15;
@@ -596,8 +609,8 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
       });
       steel.dispose();
       reflection.dispose();
-      studios.light.dispose();
-      studios.dark.dispose();
+      for (const target of Object.values(studios)) target?.dispose();
+      generator.dispose();
       renderer.dispose();
     },
   };

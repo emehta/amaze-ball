@@ -178,6 +178,7 @@ export function createSound(): Sound {
   let tone: BiquadFilterNode | null = null;
   let muted = false;
   let lastKnock = 0;
+  let rolling = 0;
   const jitter = seeded(7);
 
   const wake = () => {
@@ -277,6 +278,9 @@ export function createSound(): Sound {
     roll(level) {
       if (!context || !rumble || !grit || !whirr || !tone) return;
       const l = Math.min(1, Math.max(0, level));
+      // Called every frame: a change too small to hear schedules nothing.
+      if (Math.abs(l - rolling) < 0.01 && (l > 0 || rolling === 0)) return;
+      rolling = l;
       const now = context.currentTime;
       rumble.gain.setTargetAtTime(l * 0.5, now, 0.06);
       whirr.gain.setTargetAtTime(Math.pow(l, 1.3) * 0.24, now, 0.06);

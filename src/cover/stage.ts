@@ -196,7 +196,8 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]): S
     steel.envMap = reflection.texture;
     const parts = buildSphere(track.level, track.seed, steel, { start: track.maze.start, end: track.maze.end, startRing: false });
     const holder = new THREE.Group();
-    holder.add(parts.group, buildShell());
+    // Refractive: offline, the cost of refraction is only render time.
+    holder.add(parts.group, buildShell(true));
     scene.add(holder);
     return { holder, parts, cube };
   });

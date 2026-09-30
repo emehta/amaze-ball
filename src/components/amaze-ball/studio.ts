@@ -69,7 +69,11 @@ const SURROUND = {
   dark: { top: [0.012, 0.012, 0.014], horizon: [0.03, 0.03, 0.033], floor: [0.07, 0.07, 0.075] },
 } as const;
 
-export function studioEnvironment(renderer: THREE.WebGLRenderer, dark = false): THREE.WebGLRenderTarget {
+/**
+ * Render the studio into an environment map. Pass one PMREMGenerator for
+ * every studio a page makes: each new generator compiles its shaders again.
+ */
+export function studioEnvironment(renderer: THREE.WebGLRenderer, dark = false, generator?: THREE.PMREMGenerator): THREE.WebGLRenderTarget {
   const scene = new THREE.Scene();
   const disposables: { dispose(): void }[] = [];
 
@@ -111,9 +115,9 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer, dark = false): 
     disposables.push(texture, geometry, material);
   }
 
-  const pmrem = new THREE.PMREMGenerator(renderer);
+  const pmrem = generator ?? new THREE.PMREMGenerator(renderer);
   const target = pmrem.fromScene(scene, 0, 0.1, 40);
-  pmrem.dispose();
+  if (!generator) pmrem.dispose();
   for (const d of disposables) d.dispose();
   return target;
 }
