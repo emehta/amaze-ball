@@ -1,5 +1,7 @@
 import type { LevelId } from "@/components/amaze-ball/levels";
+import type { Theme } from "@/components/amaze-ball/theme";
 import { LEVELS } from "@/components/amaze-ball/levels";
+import { STORAGE_KEY } from "@/components/amaze-ball/theme";
 
 /**
  * What the game remembers between visits, in this browser only: the level
@@ -15,9 +17,11 @@ export type Stored = {
   muted: boolean;
   /** Whether the sphere has ever been turned here, which retires the hint. */
   played: boolean;
+  /** Light or dark as chosen, or null to follow the system. */
+  theme: Theme | null;
 };
 
-const KEY = "amaze-ball:v1";
+const KEY = STORAGE_KEY;
 
 export function defaults(): Stored {
   return {
@@ -26,6 +30,7 @@ export function defaults(): Stored {
     best: {},
     muted: false,
     played: false,
+    theme: null,
   };
 }
 
@@ -45,7 +50,8 @@ export function readStored(): Stored {
     for (const [key, value] of Object.entries(parsed.best ?? {})) {
       if (typeof value === "number" && Number.isFinite(value) && value > 0) best[key] = value;
     }
-    return { level, seeds, best, muted: parsed.muted === true, played: parsed.played === true };
+    const theme = parsed.theme === "light" || parsed.theme === "dark" ? parsed.theme : null;
+    return { level, seeds, best, muted: parsed.muted === true, played: parsed.played === true, theme };
   } catch {
     return base;
   }

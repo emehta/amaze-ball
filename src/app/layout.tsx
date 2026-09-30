@@ -15,12 +15,12 @@ export const viewport: Viewport = {
   maximumScale: 1,
   userScalable: false,
   viewportFit: "cover",
-  themeColor: "#f1efeb",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
+    // The pre-paint script marks <html> with light or dark before React sees it.
+    <html lang="en" suppressHydrationWarning>
       <body>{children}</body>
     </html>
   );

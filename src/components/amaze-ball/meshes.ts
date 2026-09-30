@@ -189,6 +189,29 @@ export function alongY(dir: THREE.Vector3): THREE.Quaternion {
 }
 
 /**
+ * On a dark backdrop a shadow has nothing to fall on, so the sphere stands
+ * in a soft pool of light instead, as a product shot on black does.
+ */
+export function lightPoolTexture(): THREE.Texture {
+  const size = 256;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext("2d");
+  if (g) {
+    const gradient = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+    gradient.addColorStop(0, "rgba(255,255,255,0.16)");
+    gradient.addColorStop(0.45, "rgba(255,255,255,0.07)");
+    gradient.addColorStop(1, "rgba(255,255,255,0)");
+    g.fillStyle = gradient;
+    g.fillRect(0, 0, size, size);
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  return texture;
+}
+
+/**
  * A soft round shadow for the floor under the sphere, as a texture: the
  * sphere is always round from above, so a blurred disc is its shadow.
  */

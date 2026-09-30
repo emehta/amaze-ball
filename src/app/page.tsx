@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import AmazeBallLoader from "@/components/amaze-ball/AmazeBallLoader";
+import AmazeBallPrepaint from "@/components/amaze-ball/AmazeBallPrepaint";
 
 export const metadata: Metadata = {
   title: "Amaze Ball",
@@ -7,5 +8,10 @@ export const metadata: Metadata = {
 };
 
 export default function Home() {
-  return <AmazeBallLoader />;
+  return (
+    <>
+      <AmazeBallPrepaint />
+      <AmazeBallLoader />
+    </>
+  );
 }

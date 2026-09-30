@@ -57,7 +57,17 @@ const PANELS: Panel[] = [
   { size: [1.6, 8], at: [8.5, 1.8, -3], power: 4.5, soft: 0.35 },
 ];
 
-export function studioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRenderTarget {
+/**
+ * The same lights either way; what changes is the studio round them. In
+ * dark it is a black seamless, the way a product is shot on black, so the
+ * shell reflects the lights and nothing else rather than a grey veil.
+ */
+const SURROUND = {
+  light: { top: [0.1, 0.1, 0.105], horizon: [0.3, 0.295, 0.285], floor: [0.55, 0.54, 0.52] },
+  dark: { top: [0.012, 0.012, 0.014], horizon: [0.03, 0.03, 0.033], floor: [0.07, 0.07, 0.075] },
+} as const;
+
+export function studioEnvironment(renderer: THREE.WebGLRenderer, dark = false): THREE.WebGLRenderTarget {
   const scene = new THREE.Scene();
   const disposables: { dispose(): void }[] = [];
 
@@ -65,9 +75,10 @@ export function studioEnvironment(renderer: THREE.WebGLRenderer): THREE.WebGLRen
   const surround = new THREE.SphereGeometry(20, 64, 32);
   const colors: number[] = [];
   const position = surround.getAttribute("position");
-  const top = new THREE.Color(0.1, 0.1, 0.105);
-  const horizon = new THREE.Color(0.3, 0.295, 0.285);
-  const floor = new THREE.Color(0.55, 0.54, 0.52);
+  const tones = SURROUND[dark ? "dark" : "light"];
+  const top = new THREE.Color(...tones.top);
+  const horizon = new THREE.Color(...tones.horizon);
+  const floor = new THREE.Color(...tones.floor);
   const c = new THREE.Color();
   for (let i = 0; i < position.count; i++) {
     const y = position.getY(i) / 20;

@@ -5,12 +5,14 @@ import type { Ball, Course } from "@/components/amaze-ball/physics";
 import type { Dimensions } from "@/components/amaze-ball/meshes";
 import type { Controls } from "@/components/amaze-ball/controls";
 import type { Sound } from "@/components/amaze-ball/sound";
+import type { Theme } from "@/components/amaze-ball/theme";
 import { generateMaze, occlusionMap, wallPosts } from "@/components/amaze-ball/maze";
 import { buildCourse, DROP_PRESS, newBall, step } from "@/components/amaze-ball/physics";
 import { DOWN, GRAVITY } from "@/components/amaze-ball/levels";
 import {
   alongY,
   contactShadowTexture,
+  lightPoolTexture,
   coreMaterial,
   dimensions,
   postGeometry,
@@ -56,6 +58,7 @@ export type GameEvents = {
 
 export type Game = {
   load(level: Level, seed: number): void;
+  setTheme(theme: Theme): void;
   restart(): void;
   setMuted(muted: boolean): void;
   dispose(): void;
@@ -97,8 +100,8 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
-  const studio = studioEnvironment(renderer);
-  const environment = studio.texture;
+  const studios = { light: studioEnvironment(renderer, false), dark: studioEnvironment(renderer, true) };
+  let environment = studios.light.texture;
   scene.environment = environment;
   scene.environmentIntensity = 0.85;
 
@@ -131,6 +134,15 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   floor.position.y = -1.2;
   floor.renderOrder = -1;
   scene.add(floor);
+  const pool = new THREE.Mesh(
+    new THREE.PlaneGeometry(4.6, 4.6),
+    new THREE.MeshBasicMaterial({ map: lightPoolTexture(), transparent: true, depthWrite: false, toneMapped: false }),
+  );
+  pool.rotation.x = -Math.PI / 2;
+  pool.position.y = -1.21;
+  pool.renderOrder = -2;
+  pool.visible = false;
+  scene.add(pool);
 
   // Everything that turns with the sphere.
   const sphere = new THREE.Group();
@@ -535,8 +547,10 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
     const reflectEvery = phone ? 2 : 1;
     if (frame > 2 && frame % reflectEvery === 0) {
       build.ballMesh.visible = false;
+      // The ball reflects the lit studio in either theme: in the black one a
+      // mirror sees almost nothing, and the ball read as a black marble.
       const background = scene.background;
-      scene.background = environment;
+      scene.background = studios.light.texture;
       sphere.updateMatrixWorld();
       cubeCamera.position.copy(build.ballMesh.position).applyMatrix4(sphere.matrixWorld);
       cubeCamera.update(renderer, scene);
@@ -563,8 +577,18 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   };
   document.addEventListener("visibilitychange", onVisibility);
 
+  const setTheme = (theme: Theme) => {
+    const dark = theme === "dark";
+    environment = studios[theme].texture;
+    scene.environment = environment;
+    pool.visible = dark;
+    (floor.material as THREE.MeshBasicMaterial).opacity = dark ? 0.85 : 1;
+    fill.intensity = dark ? 0.3 : 0.15;
+  };
+
   return {
     load,
+    setTheme,
     restart,
     setMuted(value) {
       muted = value;
@@ -593,7 +617,8 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
       });
       steel.dispose();
       reflection.dispose();
-      studio.dispose();
+      studios.light.dispose();
+      studios.dark.dispose();
       renderer.dispose();
     },
   };

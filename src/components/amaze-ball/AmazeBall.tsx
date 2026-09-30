@@ -1,12 +1,14 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowCounterClockwise, Shuffle, SpeakerHigh, SpeakerSlash } from "@phosphor-icons/react";
+import { ArrowCounterClockwise, Moon, Shuffle, SpeakerHigh, SpeakerSlash, Sun } from "@phosphor-icons/react";
 import type { Game } from "@/components/amaze-ball/game";
 import type { LevelId } from "@/components/amaze-ball/levels";
+import type { Theme } from "@/components/amaze-ball/theme";
 import { createGame } from "@/components/amaze-ball/game";
 import { LEVELS, levelById } from "@/components/amaze-ball/levels";
 import { bestKey, formatTime, readStored, writeStored } from "@/components/amaze-ball/store";
+import { BACKDROP, systemTheme, THEME_ATTRIBUTE } from "@/components/amaze-ball/theme";
 import styles from "@/components/amaze-ball/AmazeBall.module.css";
 
 export const APP_NAME = "Amaze Ball";
@@ -32,6 +34,9 @@ export default function AmazeBall() {
   const [best, setBest] = useState(initial.best);
   const [muted, setMuted] = useState(initial.muted);
   const [played, setPlayed] = useState(initial.played);
+  const [themeChoice, setThemeChoice] = useState<Theme | null>(initial.theme);
+  const [system, setSystem] = useState<Theme>(systemTheme);
+  const theme = themeChoice ?? system;
   const [status, setStatus] = useState<Status>("ready");
   const [result, setResult] = useState<{ seconds: number; record: boolean } | null>(null);
   const [holeHint, setHoleHint] = useState(false);
@@ -53,8 +58,16 @@ export default function AmazeBall() {
   }, [key, best]);
 
   useEffect(() => {
-    writeStored({ level: levelId, seeds, best, muted, played });
-  }, [levelId, seeds, best, muted, played]);
+    writeStored({ level: levelId, seeds, best, muted, played, theme: themeChoice });
+  }, [levelId, seeds, best, muted, played, themeChoice]);
+
+  // Until a choice is made, follow the system as it changes.
+  useEffect(() => {
+    const query = window.matchMedia("(prefers-color-scheme: dark)");
+    const onChange = () => setSystem(query.matches ? "dark" : "light");
+    query.addEventListener("change", onChange);
+    return () => query.removeEventListener("change", onChange);
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -106,6 +119,37 @@ export default function AmazeBall() {
   useEffect(() => {
     gameRef.current?.setMuted(muted);
   }, [muted]);
+
+  // The theme on <html> (which the stylesheet reads), the page and the
+  // browser's bars in its backdrop colour, and the scene lit to match.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.setAttribute(THEME_ATTRIBUTE, theme);
+    root.style.backgroundColor = BACKDROP[theme];
+    root.style.colorScheme = theme;
+    document.body.style.backgroundColor = BACKDROP[theme];
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][data-amaze-ball]');
+    if (!meta) {
+      meta = document.createElement("meta");
+      meta.name = "theme-color";
+      meta.dataset.amazeBall = "";
+      document.head.append(meta);
+    }
+    meta.content = BACKDROP[theme];
+    gameRef.current?.setTheme(theme);
+  }, [theme]);
+
+  useEffect(
+    () => () => {
+      const root = document.documentElement;
+      root.removeAttribute(THEME_ATTRIBUTE);
+      root.style.removeProperty("background-color");
+      root.style.removeProperty("color-scheme");
+      document.body.style.removeProperty("background-color");
+      document.querySelector('meta[name="theme-color"][data-amaze-ball]')?.remove();
+    },
+    [],
+  );
 
   const resetClock = () => {
     secondsRef.current = 0;
@@ -207,6 +251,25 @@ export default function AmazeBall() {
             title={muted ? "Sound off" : "Sound on"}
           >
             {muted ? <SpeakerSlash size={18} weight="bold" /> : <SpeakerHigh size={18} weight="bold" />}
+          </button>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={theme === "dark"}
+            aria-label="Dark mode"
+            title={theme === "dark" ? "Dark" : "Light"}
+            className={styles.switch}
+            onClick={() => setThemeChoice(theme === "dark" ? "light" : "dark")}
+          >
+            <span className={styles.switchEnd} data-end="light" aria-hidden="true">
+              <Sun size={16} weight="bold" />
+            </span>
+            <span className={styles.switchEnd} data-end="dark" aria-hidden="true">
+              <Moon size={16} weight="bold" />
+            </span>
+            <span className={styles.knob} aria-hidden="true">
+              {theme === "dark" ? <Moon size={16} weight="fill" /> : <Sun size={16} weight="fill" />}
+            </span>
           </button>
         </div>
       </footer>
