@@ -21,7 +21,8 @@ export default function RootLayout({ children }: Readonly<{ children: React.Reac
   return (
     // The pre-paint script marks <html> with light or dark before React sees it.
     <html lang="en" suppressHydrationWarning>
-      <body>{children}</body>
+      {/* The pre-paint script colours the body too, before React sees it. */}
+      <body suppressHydrationWarning>{children}</body>
     </html>
   );
 }

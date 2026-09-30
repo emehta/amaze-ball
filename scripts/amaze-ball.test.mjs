@@ -342,6 +342,29 @@ check("a knock is as loud as it is hard, and soft ones are not heard", () => {
   assert.equal(rollLevel(3), 1);
 });
 
+// ---- the clock --------------------------------------------------------
+
+const W = await import("@/components/amaze-ball/stopwatch");
+
+check("the clock counts only while running: a pause is never part of a time", () => {
+  let w = W.started(1000);
+  assert.equal(W.elapsed(w, 3500), 2.5);
+  w = W.paused(w, 3500);
+  assert.equal(W.elapsed(w, 90_000), 2.5, "paused for a minute and a half, still 2.5 s");
+  w = W.resumed(w, 90_000);
+  assert.equal(W.elapsed(w, 91_000), 3.5);
+  w = W.paused(W.paused(w, 92_000), 95_000);
+  assert.equal(W.elapsed(w, 99_000), 4.5, "pausing twice changes nothing");
+  assert.equal(W.resumed(W.resumed(w, 100_000), 120_000).since, 100_000, "resuming twice changes nothing");
+  assert.equal(W.elapsed(W.STOPPED, 5000), 0);
+});
+
+check("the clock never runs backwards, even if the time it is told does", () => {
+  const w = W.started(1000);
+  assert.equal(W.elapsed(w, 900), 0);
+  assert.equal(W.paused(w, 900).banked, 0);
+});
+
 if (failures) {
   console.log(`\n${failures} failed`);
   process.exit(1);

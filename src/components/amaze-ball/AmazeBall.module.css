@@ -92,6 +92,55 @@
   letter-spacing: -0.022em;
 }
 
+/* The clock and its two buttons, pause or resume and reset. */
+.timer {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.timerButtons {
+  display: flex;
+  gap: 6px;
+  padding-top: 1px;
+  pointer-events: auto;
+}
+
+.small {
+  width: 30px;
+  height: 30px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px solid var(--hairline);
+  background: var(--glass);
+  color: var(--ink);
+  box-shadow: var(--lift);
+  backdrop-filter: blur(20px) saturate(1.4);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4);
+  cursor: pointer;
+  transition: transform 140ms ease, background-color 140ms ease, opacity 160ms ease;
+}
+
+.small:hover:not(:disabled) {
+  background: var(--glass-strong);
+}
+
+.small:active:not(:disabled) {
+  transform: scale(0.94);
+}
+
+.small:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.small:focus-visible {
+  outline: 2px solid #0071e3;
+  outline-offset: 2px;
+}
+
 .clock {
   display: flex;
   flex-direction: column;
@@ -105,6 +154,11 @@
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   letter-spacing: -0.02em;
+  transition: opacity 200ms ease;
+}
+
+.time[data-paused="true"] {
+  opacity: 0.45;
 }
 
 .best {
@@ -313,7 +367,7 @@
   outline-offset: 2px;
 }
 
-.solvedLayer {
+.dialogLayer {
   position: absolute;
   inset: 0;
   display: flex;
@@ -324,11 +378,11 @@
   animation: amaze-ball-fade 360ms ease both;
 }
 
-:global(html[data-amaze-theme="dark"]) .solvedLayer {
+:global(html[data-amaze-theme="dark"]) .dialogLayer {
   background: rgba(8, 8, 10, 0.32);
 }
 
-.solved {
+.dialog {
   width: min(320px, 100%);
   padding: 26px 24px 22px;
   border-radius: 24px;
@@ -341,7 +395,7 @@
   animation: amaze-ball-rise 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
-.solvedLabel {
+.dialogLabel {
   margin: 0;
   font-size: 13px;
   font-weight: 600;
@@ -349,7 +403,7 @@
   color: var(--ink-2);
 }
 
-.solvedTime {
+.dialogTime {
   margin: 6px 0 2px;
   font-size: 44px;
   line-height: 1.05;
@@ -358,13 +412,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-.solvedBest {
+.dialogNote {
   margin: 0;
   font-size: 13px;
   color: var(--ink-3);
 }
 
-.solvedActions {
+.dialogActions {
   margin-top: 20px;
   display: flex;
   gap: 8px;
@@ -392,7 +446,7 @@
   background: #000000;
 }
 
-:global(html[data-amaze-theme="dark"]) .solved {
+:global(html[data-amaze-theme="dark"]) .dialog {
   background: rgba(30, 30, 34, 0.8);
 }
 
@@ -465,8 +519,8 @@
 
 @media (prefers-reduced-motion: reduce) {
   .hint,
-  .solved,
-  .solvedLayer {
+  .dialog,
+  .dialogLayer {
     animation: none;
   }
 

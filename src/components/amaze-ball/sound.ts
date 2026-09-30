@@ -30,10 +30,13 @@ export type Sound = {
   dispose(): void;
 };
 
-type Mode = { f: number; decay: number; amp: number };
+export type Mode = { f: number; decay: number; amp: number };
+
+/** What rendering a sound needs of an audio context (an offline one, or a stand-in in tests). */
+export type BufferMaker = Pick<BaseAudioContext, "sampleRate" | "createBuffer">;
 
 /** A small moulded rib struck by a ball bearing: a dry "tok". */
-const KNOCK: Mode[] = [
+export const KNOCK: Mode[] = [
   { f: 1180, decay: 0.014, amp: 1 },
   { f: 2230, decay: 0.009, amp: 0.5 },
   { f: 3460, decay: 0.0055, amp: 0.28 },
@@ -41,7 +44,7 @@ const KNOCK: Mode[] = [
 ];
 
 /** The ball landing in the bottom of the hole: lower, and heavier. */
-const CLONK: Mode[] = [
+export const CLONK: Mode[] = [
   { f: 560, decay: 0.045, amp: 1 },
   { f: 1210, decay: 0.026, amp: 0.55 },
   { f: 2050, decay: 0.016, amp: 0.3 },
@@ -52,7 +55,7 @@ const CLONK: Mode[] = [
  * Render a struck object: each mode a decaying sine at a slightly varied
  * pitch, plus a very short burst of noise for the moment of contact.
  */
-function strike(ctx: BaseAudioContext, modes: Mode[], spread: number, random: () => number): AudioBuffer {
+export function strike(ctx: BufferMaker, modes: Mode[], spread: number, random: () => number): AudioBuffer {
   const rate = ctx.sampleRate;
   const longest = Math.max(...modes.map((m) => m.decay));
   const length = Math.ceil(rate * (longest * 7 + 0.01));
@@ -78,7 +81,7 @@ function strike(ctx: BaseAudioContext, modes: Mode[], spread: number, random: ()
   return buffer;
 }
 
-function noiseBuffer(ctx: BaseAudioContext, seconds: number, random: () => number): AudioBuffer {
+export function noiseBuffer(ctx: BufferMaker, seconds: number, random: () => number): AudioBuffer {
   const buffer = ctx.createBuffer(1, Math.ceil(ctx.sampleRate * seconds), ctx.sampleRate);
   const data = buffer.getChannelData(0);
   // Pink-ish noise (Paul Kellet's filter): even energy per octave, the
@@ -97,7 +100,7 @@ function noiseBuffer(ctx: BaseAudioContext, seconds: number, random: () => numbe
 }
 
 /** Numbers from a fixed seed, so the same knocks are rendered every time. */
-function seeded(seed: number): () => number {
+export function seeded(seed: number): () => number {
   let s = seed >>> 0;
   return () => {
     s = (s + 0x6d2b79f5) >>> 0;
@@ -110,6 +113,60 @@ function seeded(seed: number): () => number {
 
 const VOLUME = 0.8;
 
+type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };
+
+/** `seconds` of silence as a 16-bit mono PCM WAV file. */
+export function silentWav(rate = 8000, seconds = 0.1): Uint8Array {
+  const samples = Math.round(rate * seconds);
+  const bytes = new DataView(new ArrayBuffer(44 + samples * 2));
+  const text = (at: number, value: string) => [...value].forEach((ch, i) => bytes.setUint8(at + i, ch.charCodeAt(0)));
+  text(0, "RIFF");
+  bytes.setUint32(4, 36 + samples * 2, true);
+  text(8, "WAVE");
+  text(12, "fmt ");
+  bytes.setUint32(16, 16, true);
+  bytes.setUint16(20, 1, true); // PCM
+  bytes.setUint16(22, 1, true); // mono
+  bytes.setUint32(24, rate, true);
+  bytes.setUint32(28, rate * 2, true);
+  bytes.setUint16(32, 2, true);
+  bytes.setUint16(34, 16, true);
+  text(36, "data");
+  bytes.setUint32(40, samples * 2, true);
+  return new Uint8Array(bytes.buffer);
+}
+
+let silentClip: HTMLAudioElement | null = null;
+
+/**
+ * iOS plays Web Audio in the "ambient" session, which the ring/silent
+ * switch mutes on the speaker, so with the switch on silent the game made
+ * no sound at all on an iPhone. Claiming the "playback" session, as a video
+ * or music player does, is not muted by it. Safari 16.4 and later let a
+ * page say so (navigator.audioSession, set before the context starts);
+ * before that, playing an <audio> element from the gesture moves the page
+ * into the playback session, so a tenth of a second of silence is played.
+ */
+function claimPlaybackSession(): void {
+  const session = (navigator as AudioSessionNavigator).audioSession;
+  if (session) {
+    try {
+      if (session.type !== "playback") session.type = "playback";
+    } catch {
+      // A browser that has the object but refuses the type: nothing to do.
+    }
+    return;
+  }
+  const appleTouch = /iP(hone|od|ad)/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  if (!appleTouch) return;
+  if (!silentClip) {
+    silentClip = new Audio(URL.createObjectURL(new Blob([silentWav().slice().buffer], { type: "audio/wav" })));
+    silentClip.setAttribute("playsinline", "");
+    silentClip.preload = "auto";
+  }
+  silentClip.play().catch(() => {});
+}
+
 export function createSound(): Sound {
   let context: AudioContext | null = null;
   let master: GainNode | null = null;
@@ -117,12 +174,14 @@ export function createSound(): Sound {
   let clonk: AudioBuffer | null = null;
   let rumble: GainNode | null = null;
   let grit: GainNode | null = null;
+  let whirr: GainNode | null = null;
   let tone: BiquadFilterNode | null = null;
   let muted = false;
   let lastKnock = 0;
   const jitter = seeded(7);
 
   const wake = () => {
+    claimPlaybackSession();
     if (context) {
       // "suspended" before a gesture, "interrupted" on iOS after a call or
       // a trip to another app: either way, try again from this gesture.
@@ -134,6 +193,12 @@ export function createSound(): Sound {
     const ctx = new Ctor();
     context = ctx;
     if (ctx.state !== "running") ctx.resume().catch(() => {});
+    // The unlock older iOS needs: something actually played from inside
+    // the gesture. One silent sample.
+    const unlock = ctx.createBufferSource();
+    unlock.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+    unlock.connect(ctx.destination);
+    unlock.start();
 
     // A gentle limiter, so a flurry of knocks never clips.
     const limiter = ctx.createDynamicsCompressor();
@@ -150,7 +215,10 @@ export function createSound(): Sound {
     knocks = [0, 1, 2, 3, 4, 5].map(() => strike(ctx, KNOCK, 0.07, random));
     clonk = strike(ctx, CLONK, 0.03, random);
 
-    // The roll: one loop of noise, split into a low rumble and fine grit.
+    // The roll: one loop of noise in three bands. The low rumble is what a
+    // desk speaker or headphones give; a phone's speaker cannot play much
+    // below 500 Hz at all, so the whirr in the middle is what carries it
+    // there, and the grit on top is the ball's contact with the plastic.
     const noise = ctx.createBufferSource();
     noise.buffer = noiseBuffer(ctx, 3, random);
     noise.loop = true;
@@ -161,9 +229,16 @@ export function createSound(): Sound {
     rumble = ctx.createGain();
     rumble.gain.value = 0;
     noise.connect(tone).connect(rumble).connect(master);
+    const middle = ctx.createBiquadFilter();
+    middle.type = "bandpass";
+    middle.frequency.value = 1050;
+    middle.Q.value = 1.1;
+    whirr = ctx.createGain();
+    whirr.gain.value = 0;
+    noise.connect(middle).connect(whirr).connect(master);
     const band = ctx.createBiquadFilter();
     band.type = "bandpass";
-    band.frequency.value = 2400;
+    band.frequency.value = 2600;
     band.Q.value = 0.8;
     grit = ctx.createGain();
     grit.gain.value = 0;
@@ -200,11 +275,12 @@ export function createSound(): Sound {
       if (context && master) master.gain.setTargetAtTime(value ? 0 : VOLUME, context.currentTime, 0.02);
     },
     roll(level) {
-      if (!context || !rumble || !grit || !tone) return;
+      if (!context || !rumble || !grit || !whirr || !tone) return;
       const l = Math.min(1, Math.max(0, level));
       const now = context.currentTime;
       rumble.gain.setTargetAtTime(l * 0.5, now, 0.06);
-      grit.gain.setTargetAtTime(l * l * 0.05, now, 0.06);
+      whirr.gain.setTargetAtTime(Math.pow(l, 1.3) * 0.24, now, 0.06);
+      grit.gain.setTargetAtTime(l * l * 0.08, now, 0.06);
       tone.frequency.setTargetAtTime(200 + l * 700, now, 0.08);
     },
     knock(level) {
@@ -214,7 +290,7 @@ export function createSound(): Sound {
       if (now - lastKnock < 0.03) return;
       lastKnock = now;
       const l = Math.min(1, level);
-      play(knocks[Math.floor(jitter() * knocks.length)], 0.06 + 0.5 * Math.pow(l, 1.4), now, l);
+      play(knocks[Math.floor(jitter() * knocks.length)], 0.08 + 0.55 * Math.pow(l, 1.3), now, l);
     },
     drop() {
       if (!context || !clonk || knocks.length === 0 || !running()) return;

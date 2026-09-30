@@ -23,6 +23,8 @@ export type Controls = {
   update(dt: number): void;
   /** Forget any throw still turning and any key still held. */
   reset(): void;
+  /** While off (the game paused), nothing the hand does turns the sphere. */
+  setEnabled(enabled: boolean): void;
   dispose(): void;
 };
 
@@ -66,6 +68,7 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
   const spin = new THREE.Vector3();
   let lastMove = 0;
   const keys = new Set<string>();
+  let enabled = true;
 
   const scratch = new THREE.Quaternion();
   const axis = new THREE.Vector3();
@@ -127,6 +130,7 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
   };
 
   const onDown = (event: PointerEvent) => {
+    if (!enabled) return;
     if (event.button !== 0 && event.pointerType === "mouse") return;
     element.setPointerCapture?.(event.pointerId);
     pointers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -140,7 +144,7 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
 
   const onMove = (event: PointerEvent) => {
     const was = pointers.get(event.pointerId);
-    if (!was) return;
+    if (!was || !enabled) return;
     // Pens and fingers report moves that go nowhere (a change of pressure);
     // those must not count as the hand still turning it.
     if (was.x === event.clientX && was.y === event.clientY) return;
@@ -181,7 +185,7 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
   const onKeyDown = (event: KeyboardEvent) => {
     // Leave shortcuts alone (and macOS sends no keyup while Cmd is held,
     // so a key taken here would never be let go).
-    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.metaKey || event.ctrlKey || event.altKey || !enabled) return;
     if (event.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName)) return;
     if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "q", "e", "Q", "E"].includes(event.key)) {
       keys.add(event.key.toLowerCase());
@@ -203,7 +207,7 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
     // Always refused: the page has nothing to scroll, a pinch would zoom
     // it, and a sideways swipe would go back a page.
     event.preventDefault();
-    if (event.ctrlKey) return;
+    if (event.ctrlKey || !enabled) return;
     const { x, y } = wheelPixels(event, { width: window.innerWidth, height: window.innerHeight });
     if (x === 0 && y === 0) return;
     const r = sphere().r;
@@ -236,7 +240,7 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
     gestureRotation = rotation;
     // On an iPhone the same two fingers already arrive as pointers, and
     // twist the sphere through them.
-    if (pointers.size > 0) return;
+    if (pointers.size > 0 || !enabled) return;
     twist((delta * Math.PI) / 180, 0);
     onGrab(false);
   };
@@ -256,6 +260,7 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
 
   return {
     update(dt) {
+      if (!enabled) return;
       if (keys.size) {
         const k = KEY_RATE * dt;
         if (keys.has("arrowup")) turn(new THREE.Vector3(-1, 0, 0), k, 0);
@@ -275,6 +280,15 @@ export function createControls({ element, camera, target, sphere, onGrab }: Cont
     reset() {
       spin.set(0, 0, 0);
       keys.clear();
+    },
+    setEnabled(value) {
+      enabled = value;
+      if (!value) {
+        spin.set(0, 0, 0);
+        keys.clear();
+        pointers.clear();
+        last = null;
+      }
     },
     dispose() {
       element.removeEventListener("pointerdown", onDown);
