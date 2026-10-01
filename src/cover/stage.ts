@@ -4,7 +4,7 @@ import type { SphereParts } from "@/components/amaze-ball/sphere";
 import { buildShell, buildSphere, createSphereMaterials } from "@/components/amaze-ball/sphere";
 import { steelMaterial } from "@/components/amaze-ball/meshes";
 import { studioEnvironment } from "@/components/amaze-ball/studio";
-import { buildTracks, frameAt, FPS, FRAMES, RADIUS } from "@/cover/choreography";
+import { buildTracks, CAMERA_TILT, frameAt, FPS, FRAMES, RADIUS } from "@/cover/choreography";
 
 /**
  * The cover's set: the four maze balls on a glossy black table in a black
@@ -122,7 +122,7 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]): S
   const halfWidth = Math.tan(fovY / 2) * camera.aspect;
   const across = 0.27; // the resting ball's radius as a share of the frame's width
   const distance = RADIUS / Math.sin(Math.atan(across * 2 * halfWidth));
-  const tilt = THREE.MathUtils.degToRad(7);
+  const tilt = THREE.MathUtils.degToRad(CAMERA_TILT);
   camera.position.set(0, Math.sin(tilt) * distance, Math.cos(tilt) * distance);
   camera.lookAt(0, 0, 0);
   // Lift the ball above the middle of the frame, for the table and its name below.

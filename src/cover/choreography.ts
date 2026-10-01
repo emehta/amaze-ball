@@ -1,24 +1,14 @@
-import type { V3, Quat } from "@/components/amaze-ball/vec";
-import type { Level } from "@/components/amaze-ball/levels";
-import type { Course } from "@/components/amaze-ball/physics";
+import type { Quat, V3 } from "@/components/amaze-ball/vec";
+import type { Level, LevelId } from "@/components/amaze-ball/levels";
+import type { Course, Radii } from "@/components/amaze-ball/physics";
 import type { Maze } from "@/components/amaze-ball/maze";
-import { across, cellAt, generateMaze } from "@/components/amaze-ball/maze";
-import { buildCourse, holeFloor, nearestOnArc, radii, restingRadius, SHELL_RADIUS, step } from "@/components/amaze-ball/physics";
+import type { Frame, Moment, Move } from "@/cover/hand";
+import { generateMaze, routeBetween } from "@/components/amaze-ball/maze";
+import { buildCourse, holeFloor, nearestOnArc, radii, SHELL_RADIUS } from "@/components/amaze-ball/physics";
 import { GRAVITY, LEVELS } from "@/components/amaze-ball/levels";
-import {
-  add,
-  angleBetween,
-  applyQuat,
-  axisAngleQuat,
-  conjugate,
-  cross,
-  dot,
-  multiplyQuat,
-  normalize,
-  normalizeQuat,
-  scale,
-  sub,
-} from "@/components/amaze-ball/vec";
+import { angleBetween, applyQuat, axisAngleQuat, cross, dot, length, multiplyQuat, normalize, normalizeQuat, scale } from "@/components/amaze-ball/vec";
+import { advance, FPS, momentAt, perform, smootherstep, turn, turnFrames } from "@/cover/hand";
+import { HANDS } from "@/cover/hands";
 
 /**
  * The project cover, as numbers: for every frame, where each of the four
@@ -28,49 +18,65 @@ import {
  * The four balls stand in a line and roll along a table one place at a
  * time, right to left, like a lineup on a counter. Rolling is rolling: a
  * ball turns by exactly the distance it travels over its radius. As each
- * one comes to rest in the middle, the maze turns under its steel ball, the
- * way it does in the hand, carrying the ball along the maze's own corridors
- * until the hole comes round beneath it and it drops in. Then the line
- * moves on. After the green ball, the red one rolls in again, and because
- * its roll is the same simulation that made the first frame, the loop
- * closes exactly.
- *
- * On the way in, the steel ball is left to the page's own physics, so it
- * tumbles in its channels as the sphere rolls; where it comes to rest picks
- * the hole, a few cells on along the maze. From there its path is set
- * rather than simulated, along the corridor centres, so the solve takes
- * the same time on every level.
+ * one comes to rest in the middle, a hand takes it: a few tilts and twists
+ * (hands.ts), and the steel ball inside rolls through the maze by itself,
+ * carried up in a pocket here, running down a corridor there, all of it
+ * the game's own physics under gravity straight down. It ends in a dead
+ * end, which is its hole: the hand turns the hole up to face the camera,
+ * the ball drops in, and the line moves on. After the green ball the red
+ * one rolls in again, and because its roll is the same simulation that
+ * made the first frame, the loop closes exactly.
  */
 
-export const FPS = 60;
+export { FPS, smootherstep };
+
+/** Of each ball's turn in the middle, the roll from one place to the next, the line moving. */
+export const ROLL = 66;
+/** And the rest: settling, the hand's moves, the drop, a breath. */
+export const SOLVE = 246;
 /** One ball's turn in the middle, from arriving to the next arriving. */
-export const BEAT = 228;
-/** Of which the roll from one place to the next, the line moving. */
-export const ROLL = 72;
-/** And the rest: settling, the solve, the drop, a breath. */
-export const SOLVE = BEAT - ROLL;
+export const BEAT = ROLL + SOLVE;
 export const FRAMES = BEAT * LEVELS.length;
 
-const SETTLE = 21;
-const MOVE = 90;
-const DROP = 24;
+/** Frames held still as a ball arrives, before the hand moves it. */
+export const SETTLE = 12;
+/** Frames the ball takes to fall into the hole once it drops: the game's 0.52 s. */
+export const SINK = 31;
+/** The fewest frames the ball rests in its hole before the line moves on. */
+export const REST = 12;
+/** What the hand's moves and the drop may take between them. */
+export const MOVES_BUDGET = SOLVE - SETTLE - SINK - REST;
 
 /** Distance between the balls in the line, in shell radii. */
 export const SPACING = 3.05;
 /** The shell's outer radius: what rolls on the table. */
 export const RADIUS = SHELL_RADIUS;
 
-/** Cells the steel ball travels on each level: about the same distance on each. */
-const PATH_CELLS: Record<string, number> = { easy: 5, medium: 7, hard: 9, expert: 11 };
+/** How far above the table's level the camera looks from, in degrees. */
+export const CAMERA_TILT = 7;
+/** Toward the camera from the middle ball, in the scene. */
+export const TOWARD_CAMERA: V3 = [0, Math.sin((CAMERA_TILT * Math.PI) / 180), Math.cos((CAMERA_TILT * Math.PI) / 180)];
 
-/** Where on the sphere the steel ball is held while the maze turns under it. */
-const HOLD: V3 = normalize([0, -0.1, 1]);
+/** Down, for the steel balls: straight down, as the table says it is. */
+export const GRAVITY_WORLD: V3 = [0, -GRAVITY, 0];
 
-/** An ease with no jolt at either end (zero speed and zero acceleration). */
-export function smootherstep(t: number): number {
-  const u = Math.min(1, Math.max(0, t));
-  return u * u * u * (u * (u * 6 - 15) + 10);
-}
+/**
+ * Where the hand turns the hole to, to drop the ball in: toward the camera
+ * and 22 degrees above the middle, so it faces up, and the ball is seen as
+ * it falls.
+ */
+export const DROP_POSE: V3 = normalize([0, Math.sin((22 * Math.PI) / 180), Math.cos((22 * Math.PI) / 180)]);
+
+/** How one ball is played: the turn it arrives in, the hand's moves, and the dead end the ball ends in. */
+export type Hand = {
+  /** How the sphere is turned as it rolls in, from `arrivalTurn`'s: degrees on its upright, then tipped. */
+  arrival: { turn: number; tip: number };
+  moves: Move[];
+  /** The cell the ball is played into, which is the maze's hole. */
+  hole: number;
+};
+
+export type Hands = Record<LevelId, Hand>;
 
 /** The shortest turn taking unit vector `a` to unit vector `b`. */
 export function turnBetween(a: V3, b: V3): Quat {
@@ -117,212 +123,126 @@ export type BallFrame = {
 
 export type BallTrack = {
   level: Level;
-  seed: number;
+  hand: Hand;
+  /** The level's maze, its hole where the hand plays the ball to. */
   maze: Maze;
   course: Course;
-  /** Frames of the roll in (ROLL + 1, the last arriving) and of the solve (SOLVE). */
-  rollIn: { u: V3 }[];
-  solve: { m: Quat; ball: V3 }[];
+  /** The ball through the roll in: ROLL + 1 positions, the last as it arrives. */
+  rollIn: V3[];
+  /** Every frame in the middle, SOLVE of them. */
+  solve: Frame[];
+  /** The frame of `solve` the ball drops at. */
+  dropAt: number;
   /** The turn it arrives in and the turn it leaves in. */
   start: Quat;
   end: Quat;
 };
 
-/** The quaternion taking the frame before to this one, as angular velocity in the sphere's frame. */
-function spin(before: Quat, after: Quat, dt: number): V3 {
-  let delta = multiplyQuat(after, conjugate(before));
-  if (delta[3] < 0) delta = [-delta[0], -delta[1], -delta[2], -delta[3]];
-  const s = Math.sqrt(Math.max(0, 1 - delta[3] * delta[3]));
-  if (s < 1e-10) return [0, 0, 0];
-  const angle = 2 * Math.acos(Math.min(1, delta[3]));
-  const world: V3 = scale([delta[0] / s, delta[1] / s, delta[2] / s], angle / dt);
-  return applyQuat(world, conjugate(after));
-}
-
 /**
- * The corridor from cell `from` to the cell `cells` steps on, choosing the
- * way with the fewest turns beyond two (a straight run is dull, a zigzag
- * unreadable), then the lowest cell number.
+ * How a ball is turned as it arrives: its maze's start toward the viewer,
+ * tipped a little so the seam runs at an angle as it would in a hand, then
+ * turned on its upright and tipped by `arrival` (degrees).
  */
-function corridor(maze: Maze, from: number, cells: number): number[] {
-  const { grid } = maze;
-  const paths: number[][] = [];
-  const walk = (path: number[]) => {
-    if (path.length === cells + 1) {
-      paths.push(path);
-      return;
-    }
-    const here = path[path.length - 1];
-    for (const e of grid.cells[here].edges) {
-      if (!maze.open[e]) continue;
-      const next = across(grid, e, here);
-      if (path.includes(next)) continue;
-      walk([...path, next]);
-    }
-  };
-  walk([from]);
-  const turns = (path: number[]) => {
-    let count = 0;
-    for (let i = 2; i < path.length; i++) {
-      const a = sub(grid.cells[path[i - 1]].center, grid.cells[path[i - 2]].center);
-      const b = sub(grid.cells[path[i]].center, grid.cells[path[i - 1]].center);
-      if (angleBetween(normalize(a), normalize(b)) > 0.5) count++;
-    }
-    return count;
-  };
-  paths.sort((a, b) => Math.abs(turns(a) - 2) - Math.abs(turns(b) - 2) || a[a.length - 1] - b[b.length - 1]);
-  return paths[0] ?? [from];
-}
-
-/** A smooth curve through points on the unit sphere (Catmull-Rom, then back onto the sphere). */
-function throughPoints(points: V3[], samples: number): V3[] {
-  const out: V3[] = [];
-  const p = (i: number) => points[Math.min(points.length - 1, Math.max(0, i))];
-  for (let s = 0; s < points.length - 1; s++) {
-    for (let k = 0; k < samples; k++) {
-      const t = k / samples;
-      const [p0, p1, p2, p3] = [p(s - 1), p(s), p(s + 1), p(s + 2)];
-      const t2 = t * t;
-      const t3 = t2 * t;
-      const v: V3 = [0, 1, 2].map(
-        (c) => 0.5 * (2 * p1[c] + (-p0[c] + p2[c]) * t + (2 * p0[c] - 5 * p1[c] + 4 * p2[c] - p3[c]) * t2 + (-p0[c] + 3 * p1[c] - 3 * p2[c] + p3[c]) * t3),
-      ) as V3;
-      out.push(normalize(v));
-    }
-  }
-  out.push(points[points.length - 1]);
-  return out;
-}
-
-/** The point `d` of the way along a polyline, by arc length. */
-function along(line: V3[], lengths: number[], d: number): V3 {
-  const total = lengths[lengths.length - 1];
-  const target = Math.min(total, Math.max(0, d));
-  let i = 1;
-  while (i < lengths.length - 1 && lengths[i] < target) i++;
-  const span = lengths[i] - lengths[i - 1] || 1;
-  const t = (target - lengths[i - 1]) / span;
-  const a = line[i - 1];
-  const b = line[i];
-  return normalize(add(scale(a, 1 - t), scale(b, t)));
-}
-
-/**
- * Down, for the steel balls. Leaned further toward the camera than the
- * game's (levels.ts DOWN), because the cover's camera is lower: with the
- * game's lean, a ball at rest sat on the very bottom edge of its sphere.
- * Nothing in the frame shows which way gravity points, only where the ball
- * rests, which is now on the lower front, in view.
- */
-const GRAVITY_WORLD: V3 = scale(normalize([0, -0.62, 0.78]), GRAVITY);
-
-/** A sphere turned so a given cell of its maze faces a given way. */
-function facing(u: V3, toward: V3): Quat {
-  return turnBetween(u, toward);
-}
-
-/**
- * Build one ball's part of the film. `startTurn` is how the sphere is
- * turned when it arrives; its steel ball starts wherever it has settled
- * waiting off the table, and the roll in moves it on.
- */
-export function buildTrack(level: Level, startTurn: Quat): BallTrack {
-  const seed = level.seed;
-  const base = generateMaze(level.n, seed, level.difficulty);
-  const dt = 1 / FPS;
-
-  // Waiting off to the right, before its roll in, the steel ball settles.
-  const course0 = buildCourse(base);
-  const waitTurn = multiplyQuat(rolled(SPACING), startTurn);
-  const ball = { u: base.grid.cells[base.start].center, v: [0, 0, 0] as V3 };
-  const rest = { gravity: applyQuat(GRAVITY_WORLD, conjugate(waitTurn)), omega: [0, 0, 0] as V3, alpha: [0, 0, 0] as V3 };
-  for (let k = 0; k < FPS * 3; k++) step(ball, course0, rest, dt);
-
-  // The roll in, through the page's own physics.
-  const rollIn: { u: V3 }[] = [{ u: ball.u }];
-  let before = waitTurn;
-  let omegaBefore: V3 = [0, 0, 0];
-  for (let j = 1; j <= ROLL; j++) {
-    const x = SPACING * (1 - smootherstep(j / ROLL));
-    const q = multiplyQuat(rolled(x), startTurn);
-    const omega = spin(before, q, dt);
-    const alpha = scale(sub(omega, omegaBefore), 1 / dt);
-    step(ball, course0, { gravity: applyQuat(GRAVITY_WORLD, conjugate(q)), omega, alpha }, dt);
-    rollIn.push({ u: ball.u });
-    before = q;
-    omegaBefore = omega;
-  }
-
-  // Settling in the middle, still under the physics.
-  const solveBall: V3[] = [];
-  const still = { gravity: applyQuat(GRAVITY_WORLD, conjugate(startTurn)), omega: [0, 0, 0] as V3, alpha: [0, 0, 0] as V3 };
-  for (let j = 0; j < SETTLE; j++) {
-    step(ball, course0, j === 0 ? { ...still, alpha: scale(omegaBefore, -1 / dt) } : still, dt);
-    solveBall.push(ball.u);
-  }
-
-  // Where it came to rest picks the hole, a corridor's length on.
-  const from = cellAt(base.grid, ball.u);
-  const path = corridor(base, from, PATH_CELLS[level.id] ?? 6);
-  const maze: Maze = { ...base, start: from, end: path[path.length - 1], path };
-  const course = buildCourse(maze);
-
-  // The corridor's centre line: from where the ball is, through each cell
-  // middle and each gap between cells, to the middle of the hole.
-  const { grid } = maze;
-  const points: V3[] = [ball.u, grid.cells[path[0]].center];
-  for (let i = 1; i < path.length; i++) {
-    const e = grid.cells[path[i - 1]].edges.find((edge) => across(grid, edge, path[i - 1]) === path[i]);
-    const edge = grid.edges[e ?? 0];
-    points.push(normalize(add(grid.points[edge.a], grid.points[edge.b])));
-    points.push(grid.cells[path[i]].center);
-  }
-  const line = throughPoints(points, 24);
-  const lengths = [0];
-  for (let i = 1; i < line.length; i++) lengths.push(lengths[i - 1] + angleBetween(line[i - 1], line[i]));
-  const total = lengths[lengths.length - 1];
-
-  // The maze turns under the ball, which is held where it can be seen.
-  const solve: { m: Quat; ball: V3 }[] = solveBall.map((u) => ({ m: startTurn, ball: u }));
-  let m = startTurn;
-  const from0 = normalize(applyQuat(ball.u, startTurn));
-  for (let j = 0; j < MOVE; j++) {
-    const t = (j + 1) / MOVE;
-    const u = along(line, lengths, total * smootherstep(t));
-    const hold = normalize(add(scale(from0, 1 - smootherstep(t * 2.2)), scale(HOLD, smootherstep(t * 2.2))));
-    m = normalizeQuat(multiplyQuat(turnBetween(normalize(applyQuat(u, m)), hold), m));
-    solve.push({ m, ball: u });
-  }
-  const end = m;
-  const top = solve[solve.length - 1].ball;
-  const r = radii(course);
-  const running = restingRadius(r, "shell");
-  const bottom = holeFloor(r, course);
-  // The drop: into the hole, faster as it goes, as in the game.
-  for (let j = 0; j < DROP; j++) {
-    const t = (j + 1) / DROP;
-    const r = running + (bottom - running) * t * t;
-    solve.push({ m: end, ball: scale(normalize(top), r) });
-  }
-  while (solve.length < SOLVE) solve.push({ m: end, ball: scale(normalize(top), bottom) });
-
-  // Positions so far are directions; before the drop the ball runs at the shell.
-  for (const frame of solve.slice(0, SETTLE + MOVE)) frame.ball = scale(normalize(frame.ball), running);
-  for (const frame of rollIn) frame.u = scale(normalize(frame.u), running);
-
-  return { level, seed, maze, course, rollIn, solve, start: startTurn, end };
-}
-
-/** How each ball is turned as it arrives: its maze's first corridor toward the viewer. */
-export function arrivalTurn(level: Level): Quat {
+export function arrivalTurn(level: Level, arrival: Hand["arrival"] = { turn: 0, tip: 0 }): Quat {
   const maze = generateMaze(level.n, level.seed, level.difficulty);
-  // Tipped a little, so the seam runs at an angle, as it would in a hand.
   const tilt = axisAngleQuat(normalize([1, 0.35, 0]), 0.35);
-  return multiplyQuat(tilt, facing(maze.grid.cells[maze.start].center, [0, 0, 1]));
+  const facing = multiplyQuat(tilt, turnBetween(maze.grid.cells[maze.start].center, [0, 0, 1]));
+  const turned = multiplyQuat(axisAngleQuat([0, 1, 0], (arrival.turn * Math.PI) / 180), facing);
+  return normalizeQuat(multiplyQuat(axisAngleQuat([1, 0, 0], (arrival.tip * Math.PI) / 180), turned));
+}
+
+/** A level's maze with its hole moved to `hole`, and its course. The walls are the level's own. */
+export function mazeWithHole(level: Level, hole: number): { maze: Maze; course: Course; r: Radii } {
+  const base = generateMaze(level.n, level.seed, level.difficulty);
+  const maze: Maze = { ...base, end: hole, path: routeBetween(base, base.start, hole) };
+  const course = buildCourse(maze);
+  return { maze, course, r: radii(course) };
+}
+
+/**
+ * The roll in: the sphere waits off the table to the right while its steel
+ * ball settles, then rolls into the middle, the ball tumbling in its
+ * channels through the physics. The ball's positions on the way, and how
+ * things stand as it arrives.
+ */
+export function arrive(maze: Maze, course: Course, r: Radii, startTurn: Quat): { rollIn: V3[]; moment: Moment } {
+  const waitTurn = multiplyQuat(rolled(SPACING), startTurn);
+  let moment = momentAt(waitTurn, maze.grid.cells[maze.start].center, r);
+  for (let k = 0; k < FPS * 3; k++) moment = advance(course, r, GRAVITY_WORLD, moment, waitTurn).moment;
+  const rollIn: V3[] = [scale(moment.u, moment.radial)];
+  for (let j = 1; j <= ROLL; j++) {
+    const q = multiplyQuat(rolled(SPACING * (1 - smootherstep(j / ROLL))), startTurn);
+    const next = advance(course, r, GRAVITY_WORLD, moment, q);
+    moment = next.moment;
+    rollIn.push(next.frame.ball);
+  }
+  return { rollIn, moment };
+}
+
+/** The turn bringing the hole round to the drop pose the shortest way, or null if it is there. */
+export function dropTurn(q: Quat, hole: V3): { axis: V3; angle: number } | null {
+  const at = applyQuat(hole, q);
+  const axis = cross(at, DROP_POSE);
+  const size = length(axis);
+  if (size < 1e-9) return null;
+  return { axis: scale(axis, 1 / size), angle: Math.atan2(size, dot(at, DROP_POSE)) };
+}
+
+/**
+ * Turn the hole up until the ball drops, then let it fall into the hole as
+ * it does in the game while the hand finishes the turn. Appends to `solve`
+ * up to SOLVE frames, and returns the frame it dropped at, or -1 if it
+ * never did.
+ */
+export function playDrop(course: Course, r: Radii, moment: Moment, hole: V3, solve: Frame[]): number {
+  const drop = dropTurn(moment.q, hole);
+  if (!drop) return -1;
+  const frames = turnFrames((drop.angle * 180) / Math.PI);
+  const from = moment.q;
+  const at = (j: number) => normalizeQuat(multiplyQuat(axisAngleQuat(drop.axis, drop.angle * smootherstep(j / frames)), from));
+  let now = moment;
+  let j = 1;
+  for (; j <= frames && solve.length < SOLVE; j++) {
+    const next = advance(course, r, GRAVITY_WORLD, now, at(j));
+    now = next.moment;
+    solve.push(next.frame);
+    if (next.frame.dropped) break;
+  }
+  const dropAt = solve.length - 1;
+  if (!solve[dropAt]?.dropped) return -1;
+  const sinkFrom = solve[dropAt].ball;
+  const sinkTo = scale(hole, holeFloor(r, course));
+  for (let k = 1; solve.length < SOLVE; k++) {
+    const t = Math.min(1, k / SINK);
+    solve.push({
+      q: at(Math.min(frames, j + k)),
+      ball: [0, 1, 2].map((c) => sinkFrom[c] + (sinkTo[c] - sinkFrom[c]) * t * t) as V3,
+      press: 1,
+      dropped: true,
+    });
+  }
+  return dropAt;
+}
+
+/**
+ * Build one ball's part of the film from its hand: arrive, settle, the
+ * moves, then the hole turned up and the drop, and a breath.
+ */
+export function buildTrack(level: Level, hand: Hand = HANDS[level.id]): BallTrack {
+  const { maze, course, r } = mazeWithHole(level, hand.hole);
+  const start = arrivalTurn(level, hand.arrival);
+  const { rollIn, moment: arrived } = arrive(maze, course, r, start);
+  const solve: Frame[] = [];
+  let moment = turn(course, r, GRAVITY_WORLD, arrived, [1, 0, 0], 0, 1, SETTLE - 1, solve);
+  for (const move of hand.moves) moment = perform(course, r, GRAVITY_WORLD, moment, move, solve);
+  const dropAt = playDrop(course, r, moment, maze.grid.cells[maze.end].center, solve);
+  if (dropAt < 0) throw new Error(`${level.id}: the ball never drops into cell ${hand.hole}`);
+  if (dropAt + SINK + REST > SOLVE) throw new Error(`${level.id}: the hand takes ${dropAt + SINK + REST} frames, more than ${SOLVE}`);
+  return { level, hand, maze, course, rollIn, solve, dropAt, start, end: solve[SOLVE - 1].q };
 }
 
 export function buildTracks(): BallTrack[] {
-  return LEVELS.map((level) => buildTrack(level, arrivalTurn(level)));
+  return LEVELS.map((level) => buildTrack(level));
 }
 
 /** Every ball at frame `f` (0 to FRAMES - 1; FRAMES is frame 0 again). */
@@ -333,17 +253,16 @@ export function frameAt(tracks: BallTrack[], f: number): BallFrame[] {
     const x = standAt(i, frame);
     if (g < SOLVE) {
       const s = track.solve[g];
-      const label = smootherstep((g - 6) / 24);
-      return { x, q: s.m, ball: s.ball, label };
+      return { x, q: s.q, ball: s.ball, label: smootherstep((g - 6) / 24) };
     }
     if (g < BEAT) {
       const j = g - SOLVE;
       return { x, q: multiplyQuat(rolled(x), track.end), ball: track.solve[SOLVE - 1].ball, label: 1 - smootherstep(j / 16) };
     }
     const j = g - (FRAMES - ROLL);
-    if (j >= 0) return { x, q: multiplyQuat(rolled(x), track.start), ball: track.rollIn[j].u, label: 0 };
+    if (j >= 0) return { x, q: multiplyQuat(rolled(x), track.start), ball: track.rollIn[j], label: 0 };
     // Waiting off the table: nowhere near the frame.
-    return { x, q: multiplyQuat(rolled(x), track.start), ball: track.rollIn[0].u, label: 0 };
+    return { x, q: multiplyQuat(rolled(x), track.start), ball: track.rollIn[0], label: 0 };
   });
 }
 

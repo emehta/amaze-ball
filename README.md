@@ -172,18 +172,35 @@ the shading bake runs in a worker, so it never blocks the page.
 
 ## The project cover
 
-The card for Amaze Ball on eshaanm.net/projects is a 15.2 s loop rendered
+The card for Amaze Ball on eshaanm.net/projects is a 20.8 s loop rendered
 from this repo: the four balls in a line on a glossy black table, rolling
-one place at a time, right to left, each coming to rest in a pool of light
-while its maze turns under the steel ball until the hole comes round and
-the ball drops in. After the green one, the red one rolls in again.
+one place at a time, right to left. As each comes to rest in a pool of
+light, a hand takes it, a few tilts and twists, and the steel ball inside
+rolls through its maze by itself: carried up in a pocket, running down a
+corridor, round the corners, until it ends in a dead end. That dead end is
+its hole; the hand turns it up toward the camera and the ball drops in.
+After the green one, the red one rolls in again.
 
+Every moment of the steel ball is the game's own physics, under gravity
+straight down. Nothing holds it in place while the maze turns under it,
+which is how the first cover was made, and it read as the maze moving
+round a ball that never moved.
+
+- `src/cover/hand.ts`: the hand. A move turns the sphere about one of the
+  camera's axes (tip, turn or twist), eased in and out, then holds it while
+  the ball rolls on; the physics runs every frame of it.
+- `src/cover/hands.ts`: how each ball is played (the turn it arrives in,
+  the moves, the hole), found by `scripts/plan-cover.mjs`, a beam search
+  over moves that prefers the ball rolling through the maze and across the
+  picture at once, in view, and needs it dropped into a dead end at least
+  three cells on. Run it with `--write` after changing a maze or the
+  physics.
 - `src/cover/choreography.ts`: every frame as numbers (where each ball
-  stands, how it is turned, where its steel ball is). The roll in is the
-  game's own physics; the solve follows the maze's corridors to a hole a
-  few cells on. Pure, and checked by `scripts/cover.test.mjs`: the loop
-  closes without a jump, the balls roll rather than slide and never touch,
-  and no steel ball passes through a wall.
+  stands, how it is turned, where its steel ball is), from the hands. Pure,
+  and checked by `scripts/cover.test.mjs`: the loop closes without a jump,
+  the balls roll rather than slide and never touch, and each steel ball
+  rolls at least three cells' width by itself in view, never through a
+  wall, and drops only once its hole faces up.
 - `src/cover/stage.ts`, at `/cover`: the set, built from the same parts as
   the game (`sphere.ts`), and `window.STAGE.seek(frame)`.
 - `scripts/render-cover.mjs <master.mkv> --master` renders every frame in
