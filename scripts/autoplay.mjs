@@ -2,11 +2,11 @@
  * The autoplayer the tests finish every level with, kept apart so a stuck
  * maze can be traced on its own:
  *
- *   TRACE=1 node --import ./scripts/alias-loader.mjs scripts/autoplay.mjs 8 1000
+ *   TRACE=1 node --import ./scripts/alias-loader.mjs scripts/autoplay.mjs hard 1000
  */
 const { cellAt, across, generateMaze } = await import("@/components/amaze-ball/maze");
 const { buildCourse, newBall, step } = await import("@/components/amaze-ball/physics");
-const { GRAVITY, DOWN } = await import("@/components/amaze-ball/levels");
+const { GRAVITY, DOWN, levelById } = await import("@/components/amaze-ball/levels");
 const V = await import("@/components/amaze-ball/vec");
 
 const G = V.scale(V.normalize(DOWN), GRAVITY);
@@ -93,7 +93,8 @@ export function autoplay(maze, course, limit) {
 
 
 if (process.argv[1]?.endsWith("autoplay.mjs")) {
-  const [n, seed, limit] = process.argv.slice(2).map(Number);
-  const maze = generateMaze(n, seed);
-  console.log(autoplay(maze, buildCourse(maze), limit || 900));
+  const [id, seed, limit] = process.argv.slice(2);
+  const level = levelById(id);
+  const maze = generateMaze(level.n, Number(seed ?? level.seed), level.difficulty);
+  console.log(autoplay(maze, buildCourse(maze), Number(limit ?? 900)));
 }

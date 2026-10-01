@@ -1,6 +1,6 @@
 import type { LevelId } from "@/components/amaze-ball/levels";
 import type { Theme } from "@/components/amaze-ball/theme";
-import { LEVELS } from "@/components/amaze-ball/levels";
+import { LEVELS, MAZES_VERSION } from "@/components/amaze-ball/levels";
 import { STORAGE_KEY } from "@/components/amaze-ball/theme";
 
 /**
@@ -10,6 +10,8 @@ import { STORAGE_KEY } from "@/components/amaze-ball/theme";
  * window, storage blocked), and the game then starts fresh.
  */
 export type Stored = {
+  /** Which mazes `seeds` and `best` belong to (levels.ts MAZES_VERSION). */
+  mazes: number;
   level: LevelId;
   seeds: Record<LevelId, number>;
   /** Best time in seconds, by `level:seed`. */
@@ -25,6 +27,7 @@ const KEY = STORAGE_KEY;
 
 export function defaults(): Stored {
   return {
+    mazes: MAZES_VERSION,
     level: "easy",
     seeds: Object.fromEntries(LEVELS.map((level) => [level.id, level.seed])) as Record<LevelId, number>,
     best: {},
@@ -42,16 +45,19 @@ export function readStored(): Stored {
     const parsed = JSON.parse(raw) as Partial<Stored>;
     const level = LEVELS.some((l) => l.id === parsed.level) ? (parsed.level as LevelId) : base.level;
     const seeds = { ...base.seeds };
-    for (const l of LEVELS) {
-      const seed = parsed.seeds?.[l.id];
-      if (Number.isInteger(seed) && (seed as number) >= 0) seeds[l.id] = seed as number;
-    }
     const best: Record<string, number> = {};
-    for (const [key, value] of Object.entries(parsed.best ?? {})) {
-      if (typeof value === "number" && Number.isFinite(value) && value > 0) best[key] = value;
+    // Seeds and times saved on other mazes than these mean nothing here.
+    if (parsed.mazes === MAZES_VERSION) {
+      for (const l of LEVELS) {
+        const seed = parsed.seeds?.[l.id];
+        if (Number.isSafeInteger(seed) && (seed as number) >= 0) seeds[l.id] = seed as number;
+      }
+      for (const [key, value] of Object.entries(parsed.best ?? {})) {
+        if (typeof value === "number" && Number.isFinite(value) && value > 0) best[key] = value;
+      }
     }
     const theme = parsed.theme === "light" || parsed.theme === "dark" ? parsed.theme : null;
-    return { level, seeds, best, muted: parsed.muted === true, played: parsed.played === true, theme };
+    return { mazes: MAZES_VERSION, level, seeds, best, muted: parsed.muted === true, played: parsed.played === true, theme };
   } catch {
     return base;
   }

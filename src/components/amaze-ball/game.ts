@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Level } from "@/components/amaze-ball/levels";
+import type { Maze } from "@/components/amaze-ball/maze";
 import type { Ball, Radii } from "@/components/amaze-ball/physics";
 import type { Controls } from "@/components/amaze-ball/controls";
 import type { Sound } from "@/components/amaze-ball/sound";
@@ -10,10 +11,11 @@ import { DROP_PRESS, holeFloor, newBall, radii, restingRadius, step } from "@/co
 import { DOWN, GRAVITY } from "@/components/amaze-ball/levels";
 import { toVector3 } from "@/components/amaze-ball/meshes";
 import { buildSphere } from "@/components/amaze-ball/sphere";
-import { CAMERA_TILT, createStage } from "@/components/amaze-ball/stage";
+import { createStage } from "@/components/amaze-ball/stage";
+import { turnToStart } from "@/components/amaze-ball/start";
 import { createControls } from "@/components/amaze-ball/controls";
 import { createSound } from "@/components/amaze-ball/sound";
-import { createShadingSource } from "@/components/amaze-ball/shading-source";
+import { createMazeSource } from "@/components/amaze-ball/maze-source";
 import { knockLevel, rollLevel } from "@/components/amaze-ball/sound-cues";
 import { elapsed, paused, resumed, started, STOPPED } from "@/components/amaze-ball/stopwatch";
 
@@ -53,11 +55,11 @@ export type GameEvents = {
 
 export type Game = {
   /**
-   * Show a level's maze. Its shading is baked in a worker first, so the
-   * last maze stays on screen, untouchable, for the moment that takes.
+   * Show a level's maze. It is made in a worker first, so the last maze
+   * stays on screen, untouchable, for the moment that takes.
    */
   load(level: Level, seed: number): void;
-  /** Bake a maze's shading ahead of time, so loading it later is instant. */
+  /** Make a maze ahead of time, so loading it later is instant. */
   prefetch(level: Level, seed: number): void;
   setTheme(theme: Theme): void;
   /** Stop the clock and freeze the sphere, mid-run. */
@@ -89,13 +91,10 @@ const HINT_DELAY = 0.7;
 const LOCK_DELAY = 1200;
 /** How long the GPU may stay taken before the player is told to reload, in ms. */
 const RESTORE_WAIT = 4000;
-/** Where the start faces as a maze begins: the viewer, a little below the middle. */
-const START_FACING = new THREE.Vector3(0, Math.sin(CAMERA_TILT - 0.3), Math.cos(CAMERA_TILT - 0.3));
-
 export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game {
   const stage = createStage(canvas);
   const { sphere, phone } = stage;
-  const shading = createShadingSource();
+  const mazes = createMazeSource();
   const sound: Sound = createSound();
 
   // The run.
@@ -216,15 +215,15 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   };
 
   /** Put a maze in the sphere in place of the last, and reset the run. */
-  const swapIn = (level: Level, seed: number, occlusion: Uint8Array) => {
+  const swapIn = (level: Level, maze: Maze, occlusion: Uint8Array) => {
     if (parts) {
       sphere.remove(parts.group);
       parts.dispose();
     }
-    parts = buildSphere(level, seed, stage.materials, { occlusion });
+    parts = buildSphere(level, maze, stage.materials, { occlusion });
     r = radii(parts.course);
     sphere.add(parts.group);
-    startTurn.setFromUnitVectors(toVector3(parts.course.start), START_FACING);
+    turnToStart(maze, startTurn);
     toStart();
     if (!compiled) {
       // The first maze: compile every shader at once before the first frame
@@ -243,12 +242,12 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   const load = (level: Level, seed: number) => {
     const ticket = ++loading;
     if (parts) controls.setEnabled(false);
-    shading
-      .get(level.n, seed)
-      .then((occlusion) => {
+    mazes
+      .get(level, seed)
+      .then(({ maze, shading }) => {
         // A later load, or the game gone, wins.
         if (ticket !== loading || disposed) return;
-        swapIn(level, seed, occlusion);
+        swapIn(level, maze, shading);
       })
       .catch(() => {
         if (ticket === loading && !disposed) events.onError("This maze could not be built. Reload the page to try again.");
@@ -459,7 +458,8 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   return {
     load,
     prefetch(level, seed) {
-      void shading.get(level.n, seed);
+      // A maze that fails here fails again, and says so, when it is loaded.
+      mazes.get(level, seed).catch(() => {});
     },
     pause,
     resume,
@@ -485,7 +485,7 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
       observer.disconnect();
       controls.dispose();
       sound.dispose();
-      shading.dispose();
+      mazes.dispose();
       if (parts) {
         sphere.remove(parts.group);
         parts.dispose();

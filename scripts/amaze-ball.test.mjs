@@ -7,7 +7,8 @@
  */
 import assert from "node:assert/strict";
 
-const { buildGrid, generateMaze, cellAt, across, wallArcs, seededRandom } = await import("@/components/amaze-ball/maze");
+const M = await import("@/components/amaze-ball/maze");
+const { buildGrid, generateMaze, cellAt, across, wallArcs, seededRandom } = M;
 const { buildCourse, newBall, step, nearestOnArc, radii } = await import("@/components/amaze-ball/physics");
 const { knockLevel, rollLevel } = await import("@/components/amaze-ball/sound-cues");
 const { LEVELS, GRAVITY, DOWN } = await import("@/components/amaze-ball/levels");
@@ -61,10 +62,13 @@ check("no cell is much smaller than another, so no channel pinches the ball", ()
   }
 });
 
+/** A level's maze, as the game makes it. */
+const mazeOf = (level, seed = level.seed) => generateMaze(level.n, seed, level.difficulty);
+
 check("each level is a perfect maze: every cell reached, one route between any two", () => {
   for (const level of LEVELS) {
     for (const seed of [level.seed, 1, 2, 3, 99]) {
-      const maze = generateMaze(level.n, seed);
+      const maze = mazeOf(level, seed);
       const cells = maze.grid.cells.length;
       assert.equal(maze.open.filter(Boolean).length, cells - 1, `${level.id}#${seed} is not a tree`);
       const seen = new Set([maze.start]);
@@ -86,30 +90,107 @@ check("each level is a perfect maze: every cell reached, one route between any t
 });
 
 check("the same seed builds the same maze, and another seed another", () => {
-  const a = generateMaze(6, 23);
-  const b = generateMaze(6, 23);
-  const c = generateMaze(6, 24);
+  const [level] = LEVELS;
+  const a = mazeOf(level, 23);
+  const b = mazeOf(level, 23);
+  const c = mazeOf(level, 24);
   assert.deepEqual(a.open, b.open);
   assert.equal(a.start, b.start);
+  assert.equal(a.end, b.end);
   assert.notDeepEqual(a.open, c.open);
 });
 
-check("the route runs start to end through open edges, and is long", () => {
+check("the route runs from start to end through open edges, both ends dead ends", () => {
   for (const level of LEVELS) {
-    const maze = generateMaze(level.n, level.seed);
-    assert.equal(maze.path[0], maze.start);
-    assert.equal(maze.path[maze.path.length - 1], maze.end);
-    for (let i = 1; i < maze.path.length; i++) {
-      const edge = maze.grid.cells[maze.path[i - 1]].edges.find((e) => across(maze.grid, e, maze.path[i - 1]) === maze.path[i]);
-      assert.ok(edge !== undefined && maze.open[edge], `${level.id}: step ${i} crosses a wall`);
+    for (const seed of [level.seed, 7, 500]) {
+      const maze = mazeOf(level, seed);
+      assert.equal(maze.path[0], maze.start);
+      assert.equal(maze.path[maze.path.length - 1], maze.end);
+      assert.notEqual(maze.start, maze.end);
+      for (let i = 1; i < maze.path.length; i++) {
+        const edge = maze.grid.cells[maze.path[i - 1]].edges.find((e) => across(maze.grid, e, maze.path[i - 1]) === maze.path[i]);
+        assert.ok(edge !== undefined && maze.open[edge], `${level.id}#${seed}: step ${i} crosses a wall`);
+      }
+      // The ball starts at the end of a corridor, and the hole is at the end of one.
+      const ways = (cell) => maze.grid.cells[cell].edges.filter((e) => maze.open[e]).length;
+      assert.equal(ways(maze.start), 1, `${level.id}#${seed}: the start is not a dead end`);
+      assert.equal(ways(maze.end), 1, `${level.id}#${seed}: the hole is not a dead end`);
     }
-    assert.ok(maze.path.length >= maze.grid.cells.length * 0.12, `${level.id}: a route of ${maze.path.length} is too short`);
   }
+});
+
+// ---- difficulty -------------------------------------------------------
+
+const within = (value, [lo, hi]) => value >= lo && value <= hi;
+
+check("every maze of a level, new ones too, is as long and as hard as the level says", () => {
+  // The first version joined the two cells farthest apart: Medium asked for
+  // a 79-cell route, Expert for 201, and a new maze could be anything.
+  for (const level of LEVELS) {
+    const seeds = [level.seed, ...Array.from({ length: 150 }, (_, i) => i * 7919 + 13), 999_999];
+    for (const seed of seeds) {
+      const maze = mazeOf(level, seed);
+      const effort = M.effort(maze);
+      assert.ok(within(maze.path.length, level.difficulty.route), `${level.id}#${seed}: a route of ${maze.path.length} cells`);
+      assert.ok(within(effort, level.difficulty.effort), `${level.id}#${seed}: effort ${effort}`);
+    }
+  }
+});
+
+check("each level is harder than the one before, by both measures", () => {
+  for (let i = 1; i < LEVELS.length; i++) {
+    const [easier, harder] = [LEVELS[i - 1].difficulty, LEVELS[i].difficulty];
+    assert.ok(harder.route[0] > easier.route[1], `${LEVELS[i].id}'s routes overlap ${LEVELS[i - 1].id}'s`);
+    assert.ok(harder.effort[0] > easier.effort[1], `${LEVELS[i].id}'s effort overlaps ${LEVELS[i - 1].id}'s`);
+    assert.ok(LEVELS[i].n > LEVELS[i - 1].n, "a finer grid for a harder level");
+  }
+});
+
+check("no level asks what the first version's Medium did, which played as hard going", () => {
+  // Measured: the first version's Medium came to 184, its Easy to 96.
+  assert.ok(LEVELS[LEVELS.length - 1].difficulty.effort[1] < 184 * 0.75);
+  assert.ok(LEVELS[0].difficulty.effort[1] < 96 * 0.3);
+});
+
+check("the search counts every cell rolled through, wrong turns both ways", () => {
+  // One face of a coarse grid as its own little maze: a route round three
+  // sides of it, and off its second cell a branch that heads straight for
+  // the hole and then turns away from it, three cells deep.
+  const grid = buildGrid(3);
+  const open = new Array(grid.edges.length).fill(false);
+  // Face 4 (+z) is cells 36 to 44: i along its first axis, j its second.
+  const at = (i, j) => 36 + 3 * i + j;
+  const link = ([i, j], [k, l]) => {
+    const e = grid.cells[at(i, j)].edges.find((x) => across(grid, x, at(i, j)) === at(k, l));
+    assert.ok(e !== undefined, `cells ${i},${j} and ${k},${l} are not neighbours`);
+    open[e] = true;
+  };
+  const route = [[0, 0], [0, 1], [0, 2], [1, 2], [2, 2], [2, 1]];
+  for (let i = 1; i < route.length; i++) link(route[i - 1], route[i]);
+  link([0, 1], [1, 1]);
+  link([1, 1], [1, 0]);
+  link([1, 0], [2, 0]);
+  const walls = { grid, open };
+  const [start, end] = [at(0, 0), at(2, 1)];
+  // Seeing a cell ahead, the branch looks like the way: two cells in, two back out.
+  assert.equal(M.searchSteps(walls, start, end, 1), 5 + 4);
+  // Seeing three, its end is in view, and it is never rolled into.
+  assert.equal(M.searchSteps(walls, start, end, 3), 5);
+  assert.deepEqual(M.routeBetween(walls, start, end), route.map(([i, j]) => at(i, j)));
+});
+
+check("turns are counted where the route changes direction, not along a straight run", () => {
+  const grid = buildGrid(4);
+  // Straight across face 4, then a right angle.
+  const at = (i, j) => 4 * 16 + 4 * i + j;
+  assert.equal(M.turnsAlong(grid, [at(0, 1), at(1, 1), at(2, 1), at(3, 1)]), 0);
+  assert.equal(M.turnsAlong(grid, [at(0, 1), at(1, 1), at(1, 2), at(1, 3)]), 1);
+  assert.equal(M.turnsAlong(grid, [at(0, 1), at(1, 1), at(1, 2), at(2, 2)]), 2);
 });
 
 check("the joined walls stand exactly on every wall edge and on no open one", () => {
   for (const level of LEVELS) {
-    const maze = generateMaze(level.n, level.seed);
+    const maze = mazeOf(level);
     const arcs = wallArcs(maze);
     const course = buildCourse(maze);
     const distance = (u) => Math.min(...arcs.map((arc) => V.angleBetween(u, nearestOnArc(arc, u))));
@@ -128,7 +209,7 @@ check("the joined walls stand exactly on every wall edge and on no open one", ()
 
 check("the ball starts clear of every wall, and the hole is wider than the ball", () => {
   for (const level of LEVELS) {
-    const course = buildCourse(generateMaze(level.n, level.seed));
+    const course = buildCourse(mazeOf(level));
     for (const arc of course.arcs) {
       assert.ok(V.angleBetween(course.start, nearestOnArc(arc, course.start)) > course.ball + course.wall);
     }
@@ -157,7 +238,7 @@ function reachable(maze, from, to) {
 
 check("shaken hard for a simulated ten minutes, the ball never passes through a wall", () => {
   for (const level of LEVELS) {
-    const maze = generateMaze(level.n, level.seed);
+    const maze = mazeOf(level);
     const course = buildCourse(maze);
     const ball = newBall(course);
     const random = seededRandom(level.seed);
@@ -184,7 +265,7 @@ check("a ball at rest against any wall stays on its side when the sphere is spun
   // Found in review: steps were sized from the speed at the start of a
   // frame, so a ball at rest got one, and a sudden spin carried it through.
   for (const level of LEVELS) {
-    const maze = generateMaze(level.n, level.seed);
+    const maze = mazeOf(level);
     const course = buildCourse(maze);
     let crossed = 0;
     let tested = 0;
@@ -219,7 +300,7 @@ check("a ball at rest against any wall stays on its side when the sphere is spun
 
 check("every level can be finished through the page's own physics", () => {
   for (const level of LEVELS) {
-    const maze = generateMaze(level.n, level.seed);
+    const maze = mazeOf(level);
     const result = autoplay(maze, buildCourse(maze), 900);
     assert.ok(result.solved, `${level.id}: stuck at step ${result.reached} of ${result.of}`);
     console.log(`     ${level.name}: ${maze.path.length} cells, finished in ${result.time.toFixed(1)}s by the autoplayer`);
@@ -229,7 +310,7 @@ check("every level can be finished through the page's own physics", () => {
 check("new mazes can be finished too", () => {
   for (const level of LEVELS) {
     for (const seed of [1000, 1001, 1002]) {
-      const maze = generateMaze(level.n, seed);
+      const maze = mazeOf(level, seed);
       const result = autoplay(maze, buildCourse(maze), 900);
       assert.ok(result.solved, `${level.id}#${seed}: stuck at step ${result.reached} of ${result.of}`);
     }
@@ -237,7 +318,7 @@ check("new mazes can be finished too", () => {
 });
 
 check("the ball only drops with the hole turned up, not rolling past it underneath", () => {
-  const maze = generateMaze(4, 11);
+  const maze = mazeOf(LEVELS[0]);
   const course = buildCourse(maze);
   const ball = { u: course.hole, v: [0, 0, 0] };
   // Gravity straight out through the hole: the ball rests on the shell over it.
@@ -249,15 +330,22 @@ check("the ball only drops with the hole turned up, not rolling past it undernea
 
 // ---- sound ------------------------------------------------------------
 
-/** A spot just clear of a wall, and the direction from the wall to it. */
+/**
+ * A spot just clear of a wall, and the direction from the wall to it. Only
+ * where no other wall is within half a ball of it, and not by the hole: a
+ * ball put down touching a second wall at a corner is squeezed out along
+ * the first and rolls off its end, and by the hole it is drawn in, both a
+ * ball moving, not one leaning.
+ */
 function besideWalls(course, count) {
   const spots = [];
   for (const arc of course.arcs) {
     for (const sideOf of [1, -1]) {
       const toward = V.scale(arc.normal, sideOf);
       const spot = V.normalize(V.addScaled(arc.middle, toward, Math.sin(course.ball + course.wall + 0.001)));
-      const clear = course.arcs.every((other) => other === arc || V.angleBetween(spot, nearestOnArc(other, spot)) > course.ball + course.wall);
-      if (clear) spots.push({ spot, toward });
+      const clear = course.arcs.every((other) => other === arc || V.angleBetween(spot, nearestOnArc(other, spot)) > course.ball * 1.5 + course.wall);
+      const byTheHole = V.angleBetween(spot, course.hole) < course.holeAngle + course.ball * 2;
+      if (clear && !byTheHole) spots.push({ spot, toward });
       if (spots.length >= count) return spots;
     }
   }
@@ -282,7 +370,7 @@ check("a ball leaning on a wall under gravity is silent, at 60 and 30 frames a s
   // frame, and each bounce played as a knock: constant ticking from a ball
   // that was not moving.
   for (const level of LEVELS) {
-    const course = buildCourse(generateMaze(level.n, level.seed));
+    const course = buildCourse(mazeOf(level));
     for (const { spot, toward } of besideWalls(course, 12)) {
       for (const dt of [1 / 60, 1 / 30]) {
         const ball = { u: spot, v: [0, 0, 0] };
@@ -297,7 +385,7 @@ check("a ball leaning on a wall under gravity is silent, at 60 and 30 frames a s
 });
 
 check("a ball wedged in a corner, pushed in by gravity, is silent", () => {
-  const maze = generateMaze(6, 23);
+  const maze = mazeOf(LEVELS[1]);
   const course = buildCourse(maze);
   const ball = newBall(course);
   // Let it find a corner: gravity along the sphere from the start, long enough to settle.
@@ -309,7 +397,7 @@ check("a ball wedged in a corner, pushed in by gravity, is silent", () => {
 });
 
 check("a ball thrown at a wall knocks once, and a still one makes no sound", () => {
-  const course = buildCourse(generateMaze(4, 11));
+  const course = buildCourse(mazeOf(LEVELS[0]));
   const [{ spot, toward }] = besideWalls(course, 1);
   // Back off a little from the wall and throw it straight at it.
   const start = V.normalize(V.addScaled(spot, toward, 0.05));
@@ -324,7 +412,7 @@ check("a ball thrown at a wall knocks once, and a still one makes no sound", () 
 check("a gentle knock is heard on a slow frame, with gravity along the wall", () => {
   // Found in review: the resting threshold grew with all of gravity, not
   // just its push into the wall, so at 30 fps soft knocks went unheard.
-  const course = buildCourse(generateMaze(4, 11));
+  const course = buildCourse(mazeOf(LEVELS[0]));
   let heard = 0;
   let tried = 0;
   for (const { spot, toward } of besideWalls(course, 8)) {
@@ -349,19 +437,98 @@ check("a knock is as loud as it is hard, and soft ones are not heard", () => {
   assert.equal(rollLevel(3), 1);
 });
 
-// ---- the core's shading --------------------------------------------------
+// ---- where the game gets its mazes ---------------------------------------
 
-const { createShadingSource } = await import("@/components/amaze-ball/shading-source");
+const { createMazeSource } = await import("@/components/amaze-ball/maze-source");
+const { planMaze, readyMaze } = await import("@/components/amaze-ball/maze-plan");
 const { coreShading } = await import("@/components/amaze-ball/shading");
 
-check("the shading source answers with the maze's own shading, baking each maze once", async () => {
+/** The parts of a maze that make it that maze. */
+const essence = (maze) => ({ n: maze.grid.n, open: maze.open, start: maze.start, end: maze.end, path: maze.path });
+
+check("the maze source answers with the level's own maze and its shading, making each once", async () => {
   // Node has no Web Worker, so this is the path an old browser takes too.
-  const source = createShadingSource();
-  const first = source.get(6, 23);
-  assert.equal(source.get(6, 23), first, "asked again, the same bake");
-  const maze = generateMaze(6, 23);
-  assert.deepEqual(await first, coreShading(maze, buildCourse(maze)));
+  const source = createMazeSource();
+  const level = LEVELS[1];
+  const first = source.get(level, 23);
+  assert.equal(source.get(level, 23), first, "asked again, the same promise");
+  const { maze, shading } = await first;
+  const direct = mazeOf(level, 23);
+  assert.deepEqual(essence(maze), essence(direct));
+  assert.deepEqual(shading, coreShading(direct));
   source.dispose();
+});
+
+check("a maze that could not be made is not kept, and is tried again", async () => {
+  const source = createMazeSource();
+  const broken = { ...LEVELS[0], id: "broken", n: 0 };
+  const first = source.get(broken, 1);
+  await assert.rejects(first);
+  assert.notEqual(source.get(broken, 1), first);
+  await source.get(broken, 1).catch(() => {});
+  source.dispose();
+});
+
+check("a maze sent between threads comes back the same maze", () => {
+  for (const level of LEVELS) {
+    const plan = planMaze(level.n, level.seed, level.difficulty);
+    assert.ok(plan.open instanceof Uint8Array && plan.shading instanceof Uint8Array, "only typed arrays cross");
+    assert.deepEqual(essence(readyMaze(level.n, plan).maze), essence(mazeOf(level)));
+  }
+  const plan = planMaze(4, 1, LEVELS[0].difficulty);
+  assert.throws(() => readyMaze(5, plan), /edges/);
+});
+
+// ---- the start ----------------------------------------------------------
+
+const THREE = await import("three");
+const { turnToStart, START_FACING } = await import("@/components/amaze-ball/start");
+
+check("a new maze faces the viewer at its start, and the ball waits there for the hand", () => {
+  // The way out of the start runs level, so gravity holds the ball against
+  // the start's own walls until the sphere is turned.
+  const fall = V.scale(V.normalize(DOWN), GRAVITY);
+  for (const level of LEVELS) {
+    for (const seed of [level.seed, 3, 77, 4096]) {
+      const maze = mazeOf(level, seed);
+      const q = turnToStart(maze, new THREE.Quaternion());
+      const start = new THREE.Vector3(...maze.grid.cells[maze.start].center).applyQuaternion(q);
+      assert.ok(start.distanceTo(START_FACING) < 1e-9, `${level.id}#${seed}: the start does not face the viewer`);
+      const course = buildCourse(maze);
+      const ball = newBall(course);
+      const local = new THREE.Vector3(...fall).applyQuaternion(q.clone().invert());
+      for (let t = 0; t < 3; t += DT) {
+        step(ball, course, { gravity: [local.x, local.y, local.z], omega: [0, 0, 0], alpha: [0, 0, 0] }, DT);
+        assert.equal(cellAt(maze.grid, ball.u), maze.start, `${level.id}#${seed}: the ball rolled out of the start by itself at ${t.toFixed(2)}s`);
+      }
+    }
+  }
+});
+
+// ---- what the browser remembers -------------------------------------------
+
+const S = await import("@/components/amaze-ball/store");
+const { MAZES_VERSION } = await import("@/components/amaze-ball/levels");
+
+check("seeds and best times saved on other mazes are let go, and everything else kept", () => {
+  const saved = new Map();
+  globalThis.window = { localStorage: { getItem: (k) => saved.get(k) ?? null, setItem: (k, v) => saved.set(k, v) } };
+  const old = { level: "hard", seeds: { easy: 11, medium: 5 }, best: { "easy:11": 40.2 }, muted: true, played: true, theme: "dark" };
+  saved.set("amaze-ball:v1", JSON.stringify(old));
+  const read = S.readStored();
+  assert.equal(read.mazes, MAZES_VERSION);
+  assert.deepEqual(read.seeds, S.defaults().seeds, "seeds of the old mazes dropped");
+  assert.deepEqual(read.best, {}, "times on the old mazes dropped");
+  assert.deepEqual([read.level, read.muted, read.played, read.theme], ["hard", true, true, "dark"]);
+  // Saved on these mazes, they come back as they were.
+  S.writeStored({ ...read, seeds: { ...read.seeds, medium: 5 }, best: { "medium:5": 12.5 } });
+  const again = S.readStored();
+  assert.equal(again.seeds.medium, 5);
+  assert.deepEqual(again.best, { "medium:5": 12.5 });
+  // Anything unreadable is a fresh start, never a crash.
+  saved.set("amaze-ball:v1", "{not json");
+  assert.deepEqual(S.readStored(), S.defaults());
+  delete globalThis.window;
 });
 
 // ---- the clock --------------------------------------------------------

@@ -195,7 +195,7 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]): S
     const steel = steelMaterial();
     steel.envMap = reflection.texture;
     // Four balls on the table at once: a set of materials each.
-    const parts = buildSphere(track.level, track.seed, createSphereMaterials(steel), { start: track.maze.start, end: track.maze.end, startRing: false });
+    const parts = buildSphere(track.level, track.maze, createSphereMaterials(steel), { startRing: false });
     const holder = new THREE.Group();
     // Refractive: offline, the cost of refraction is only render time.
     holder.add(parts.group, buildShell(true));

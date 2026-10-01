@@ -37,7 +37,18 @@ silent switch mutes.
 
 Four levels, after the toy's colours: Easy (red), Medium (orange), Hard
 (blue) and Expert (green). Each is one fixed maze until you ask for a new
-one; the best time on each maze is kept in this browser.
+one; the best time on each maze is kept in this browser. Each level's grid
+is finer than the last, and its route longer and less direct:
+
+| Level | Grid | Route | Effort |
+| --- | --- | --- | --- |
+| Easy | 4 by 4 a face, 96 cells | 10 to 14 cells | 16 to 26 |
+| Medium | 5 by 5, 150 cells | 16 to 21 | 36 to 52 |
+| Hard | 6 by 6, 216 cells | 22 to 28 | 62 to 86 |
+| Expert | 7 by 7, 294 cells | 30 to 38 | 100 to 135 |
+
+Every maze of a level, a new one included, falls inside both ranges (see
+How it works for what effort measures).
 
 ## How it works
 
@@ -46,7 +57,23 @@ an n by n grid, spaced by equal angles, blown up into a ball. Every grid line
 is a straight line on its face, and a straight line seen from the centre is
 a great circle, so every wall is an exact arc of a great circle. The maze is
 a perfect one (one route between any two cells) grown with a growing-tree
-algorithm, and start and end are the two cells farthest apart along it.
+algorithm.
+
+How hard a maze is lies less in its walls than in which two cells are the
+start and the hole. The first version used the two farthest apart, and that
+route runs through most of the sphere: 79 cells on Medium, 201 on Expert.
+Now both are dead ends, chosen for the level by **effort**: the cells a
+player rolls through who heads for the hole, trying first whichever opening
+leads nearest it, and who sees about 50 degrees round the sphere, so never
+rolls into a branch seen to end short of it, plus one for every turn on the
+route. A wrong turn counts both ways. Measured like that, the first version
+asked 96 on Easy, which played well, 184 on Medium, hard going, and 269 and
+518 on Hard and Expert, close to impossible. If a maze's walls join no two
+dead ends the way its level asks, it is grown again from a seed of its seed.
+
+The sphere starts with the start facing you and the way out of it running
+off to the side and a little uphill, so the ball waits at the ring for your
+first turn.
 
 The ball rolls in the gap between the core and the clear shell, which is
 just wider than it, so it moves across the sphere and never in or out. The
@@ -72,15 +99,19 @@ npm test
 ```
 
 Plain `node` asserts, no framework, for what would be wrong without showing
-it: that every maze is a perfect one, that every gap is wide enough for the
-ball, that the joined walls sit exactly on the maze's walls, that the ball
-never passes through a wall while the sphere is spun hard for ten simulated
-minutes, and that an autoplayer, turning the sphere at a person's pace and
-through the page's own physics, finishes every level and three new mazes of
-each. `scripts/autoplay.mjs` runs that player on one maze, with a trace:
+it: that every maze is a perfect one, with dead ends at both ends of its
+route, that every maze of a level (150 seeds of each are checked) is as long
+and as hard as the level says, and each level harder than the last, that
+every gap is wide enough for the ball, that the joined walls sit exactly on
+the maze's walls, that the ball never passes through a wall while the sphere
+is spun hard for ten simulated minutes, that it waits at the start until the
+sphere is turned, and that an autoplayer, turning the sphere at a person's
+pace and through the page's own physics, finishes every level and three new
+mazes of each. `scripts/autoplay.mjs` runs that player on one maze (a level
+and a seed), with a trace:
 
 ```bash
-TRACE=1 node --import ./scripts/alias-loader.mjs scripts/autoplay.mjs 8 1000
+TRACE=1 node --import ./scripts/alias-loader.mjs scripts/autoplay.mjs hard 1000
 ```
 
 ## Running it
@@ -103,14 +134,15 @@ npm run dev
 
 | Path | What it is |
 | --- | --- |
-| `src/components/amaze-ball/maze.ts` | The cube-sphere grid, maze generation, walls as arcs, the occlusion bake |
+| `src/components/amaze-ball/maze.ts` | The cube-sphere grid, the walls, the start and hole chosen by effort, walls as arcs, the occlusion bake |
 | `src/components/amaze-ball/physics.ts` | The ball: gravity, the turning frame, walls, the hole; the radii everything is measured in |
-| `src/components/amaze-ball/levels.ts` | The four levels, gravity, which way is down |
+| `src/components/amaze-ball/levels.ts` | The four levels and their difficulty, gravity, which way is down |
+| `src/components/amaze-ball/start.ts` | How the sphere is turned as a maze begins |
 | `src/components/amaze-ball/meshes.ts` | Walls, posts and materials, built to the physics' measurements |
 | `src/components/amaze-ball/sphere.ts` | One maze ball: materials made once and repainted per maze, geometry per maze, and the shell |
 | `src/components/amaze-ball/stage.ts` | The set: renderer, studio light, camera fit, floor, the ball's reflection probe, drawing |
 | `src/components/amaze-ball/game.ts` | A run: the fixed-step loop, phases, pause, input, sound, what the page is told |
-| `src/components/amaze-ball/shading.ts`, `shading-source.ts`, `occlusion.worker.ts` | The core's shading, baked in a Web Worker, cached and prefetched |
+| `src/components/amaze-ball/maze-source.ts`, `maze-plan.ts`, `maze.worker.ts`, `shading.ts` | Mazes made in a Web Worker (grown, measured, the core's shading baked), cached and prefetched |
 | `src/components/amaze-ball/controls.ts`, `keys.ts` | Drag, trackpad, twist, throw, keys; whose a key press is |
 | `src/components/amaze-ball/sound.ts`, `sound-cues.ts` | The synthesised sounds; when one plays, and how loud |
 | `src/components/amaze-ball/stopwatch.ts` | The run's clock, counting only while the game is played |

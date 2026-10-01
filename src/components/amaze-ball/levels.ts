@@ -1,9 +1,16 @@
+import type { Difficulty } from "@/components/amaze-ball/maze";
+
 /**
  * The four balls, from the classic toy's colours: the harder the maze, the
- * finer its grid, so the channels narrow and the ball shrinks with them.
+ * finer its grid, so the channels narrow and the ball shrinks with them,
+ * and the longer and less direct the way from the ring to the hole.
  *
  * Each level is one fixed maze, the same for everyone, until a player asks
- * for a new one; `seed` is the maze it starts on.
+ * for a new one; `seed` is the maze it starts on. Every maze of a level,
+ * new ones included, falls inside its `difficulty` (see maze.ts `effort`).
+ * Each level asks about twice what the one before it does; Expert asks a
+ * little more than the first version's Easy did, and well under half of
+ * its Medium, which was the first level found hard going.
  */
 export type LevelId = "easy" | "medium" | "hard" | "expert";
 
@@ -15,14 +22,22 @@ export type Level = {
   seed: number;
   /** The moulded plastic's colour, in sRGB. */
   color: string;
+  difficulty: Difficulty;
 };
 
 export const LEVELS: Level[] = [
-  { id: "easy", name: "Easy", n: 4, seed: 11, color: "#b8001f" },
-  { id: "medium", name: "Medium", n: 6, seed: 23, color: "#f26207" },
-  { id: "hard", name: "Hard", n: 8, seed: 37, color: "#0284c7" },
-  { id: "expert", name: "Expert", n: 10, seed: 41, color: "#15924a" },
+  { id: "easy", name: "Easy", n: 4, seed: 282, color: "#b8001f", difficulty: { route: [10, 14], effort: [16, 26] } },
+  { id: "medium", name: "Medium", n: 5, seed: 300, color: "#f26207", difficulty: { route: [16, 21], effort: [36, 52] } },
+  { id: "hard", name: "Hard", n: 6, seed: 390, color: "#0284c7", difficulty: { route: [22, 28], effort: [62, 86] } },
+  { id: "expert", name: "Expert", n: 7, seed: 298, color: "#15924a", difficulty: { route: [30, 38], effort: [100, 135] } },
 ];
+
+/**
+ * Which mazes the seeds make. Raise it whenever a change to the levels or
+ * to the generator gives a seed a different maze: the best times and seeds
+ * a browser saved belong to the mazes they were saved on, and are let go.
+ */
+export const MAZES_VERSION = 2;
 
 export function levelById(id: string): Level {
   return LEVELS.find((level) => level.id === id) ?? LEVELS[0];

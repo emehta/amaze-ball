@@ -1,5 +1,5 @@
 import type { V3 } from "@/components/amaze-ball/vec";
-import { cross, dot, normalize, angleBetween } from "@/components/amaze-ball/vec";
+import { angleBetween, cross, dot, normalize, sub, tangent } from "@/components/amaze-ball/vec";
 import { seededRandom } from "@/components/amaze-ball/random";
 
 /**
@@ -146,10 +146,14 @@ export function cellAt(grid: Grid, u: V3): number {
 
 export { seededRandom } from "@/components/amaze-ball/random";
 
-export type Maze = {
+/** A maze's walls: which edges of its grid the ball may pass. */
+export type Walls = {
   grid: Grid;
   /** For each edge, whether the ball may pass it. */
   open: boolean[];
+};
+
+export type Maze = Walls & {
   start: number;
   end: number;
   /** The cells from start to end, both included. */
@@ -157,20 +161,24 @@ export type Maze = {
 };
 
 /**
- * A perfect maze (exactly one route between any two cells), grown from a
- * random cell. Most of the time the newest cell is extended, which carves
- * the long winding corridors of a real maze ball; now and then a random one
- * is, which adds side branches to take a wrong turn into.
- *
- * Start and end are the two cells farthest apart along the maze, so the
- * route between them is the longest one it has.
+ * How hard a level's mazes are, as ranges every maze of the level falls in:
+ * the cells on the route from the start to the hole, both counted, and the
+ * effort finding the hole takes (see `effort`).
  */
-export function generateMaze(n: number, seed: number, branching = 0.2): Maze {
-  const grid = buildGrid(n);
-  const random = seededRandom(seed);
+export type Difficulty = {
+  route: readonly [number, number];
+  effort: readonly [number, number];
+};
+
+/**
+ * A perfect maze's walls (exactly one route between any two cells), grown
+ * from a random cell. Most of the time the newest cell is extended, which
+ * carves the long winding corridors of a real maze ball; now and then a
+ * random one is, which adds side branches to take a wrong turn into.
+ */
+export function growWalls(grid: Grid, random: () => number, branching = 0.2): boolean[] {
   const open = new Array<boolean>(grid.edges.length).fill(false);
   const visited = new Array<boolean>(grid.cells.length).fill(false);
-
   const first = Math.floor(random() * grid.cells.length);
   const active = [first];
   visited[first] = true;
@@ -188,35 +196,227 @@ export function generateMaze(n: number, seed: number, branching = 0.2): Maze {
     visited[next] = true;
     active.push(next);
   }
+  return open;
+}
 
-  const farthest = (from: number) => {
-    const previous = new Array<number>(grid.cells.length).fill(-1);
-    const distance = new Array<number>(grid.cells.length).fill(-1);
-    distance[from] = 0;
-    const queue = [from];
-    let last = from;
-    for (let q = 0; q < queue.length; q++) {
-      const cell = queue[q];
-      last = cell;
-      for (const e of grid.cells[cell].edges) {
-        if (!open[e]) continue;
-        const next = across(grid, e, cell);
-        if (distance[next] >= 0) continue;
-        distance[next] = distance[cell] + 1;
-        previous[next] = cell;
-        queue.push(next);
-      }
+/**
+ * A level's maze: its walls, and a start and a hole, both dead ends, joined
+ * by a route as long and a search as hard as the level asks for.
+ *
+ * How hard a maze is lies less in its walls, which are all alike, than in
+ * which two cells are joined. The first version joined the two farthest
+ * apart, and a route like that runs through most of the sphere: Medium's
+ * was 79 cells long, Expert's 201. Two cells picked at random are anything
+ * from trivial to that. So pairs of dead ends are measured (`effort`), and
+ * the pair nearest the middle of the level's range is the maze.
+ */
+export function generateMaze(n: number, seed: number, difficulty: Difficulty): Maze {
+  const grid = buildGrid(n);
+  // Now and then a maze's walls join no two dead ends the way the level
+  // asks (one with few, very long corridors, say): grow it again, from a
+  // seed of its own seed's, so every maze of a level is one of that level.
+  let best: Maze | null = null;
+  let bestScore = Infinity;
+  for (let attempt = 0; attempt < REGROWS; attempt++) {
+    const random = seededRandom(attempt === 0 ? seed : (seed ^ Math.imul(attempt, 0x9e3779b1)) >>> 0);
+    const walls: Walls = { grid, open: growWalls(grid, random) };
+    const { start, end, score } = chooseEnds(walls, random, difficulty);
+    if (score < bestScore) {
+      best = { ...walls, start, end, path: routeBetween(walls, start, end) };
+      bestScore = score;
     }
-    return { cell: last, previous };
-  };
+    if (score < IN_RANGE) break;
+  }
+  return best as Maze;
+}
 
-  const start = farthest(first).cell;
-  const { cell: end, previous } = farthest(start);
+/** How many times a maze may be grown again before the closest yet is taken. */
+const REGROWS = 8;
+
+/** Cells whose walls leave exactly one way out. */
+export function deadEnds(walls: Walls): number[] {
+  const ends: number[] = [];
+  walls.grid.cells.forEach((cell, id) => {
+    if (cell.edges.filter((e) => walls.open[e]).length === 1) ends.push(id);
+  });
+  return ends;
+}
+
+/** How many starts are measured before the best pair yet may be taken. */
+const STARTS_TRIED = 12;
+/** A pair scoring under this is inside both of the level's ranges. */
+const IN_RANGE = 1000;
+
+/**
+ * The pair of dead ends nearest the middle of the level's effort range,
+ * among routes of the level's length, and its score: under `IN_RANGE` for a
+ * pair inside both ranges, more the further outside them it lies.
+ */
+function chooseEnds(walls: Walls, random: () => number, difficulty: Difficulty): { start: number; end: number; score: number } {
+  const ends = deadEnds(walls);
+  // Starts in an order of the seed's own, so no part of the grid is favoured.
+  for (let i = ends.length - 1; i > 0; i--) {
+    const j = Math.floor(random() * (i + 1));
+    [ends[i], ends[j]] = [ends[j], ends[i]];
+  }
+  const sight = sightFor(walls.grid.n);
+  const middle = (difficulty.effort[0] + difficulty.effort[1]) / 2;
+  let best = { start: ends[0], end: ends[ends.length - 1], score: Infinity };
+  for (let k = 0; k < ends.length; k++) {
+    const start = ends[k];
+    const { distance, previous } = spread(walls, start);
+    for (const end of ends) {
+      if (end === start) continue;
+      // Ranked by the route's length first, then by the effort, then by how
+      // near the middle of the range it is; only a route of the right length
+      // is worth searching.
+      const routeMiss = outside(distance[end] + 1, difficulty.route);
+      let score = 1e6 + routeMiss;
+      if (routeMiss === 0) {
+        const path = walk(previous, start, end);
+        const e = searchSteps(walls, start, end, sight) + turnsAlong(walls.grid, path);
+        score = outside(e, difficulty.effort) * IN_RANGE + Math.abs(e - middle);
+      }
+      if (score < best.score) best = { start, end, score };
+    }
+    if (k + 1 >= STARTS_TRIED && best.score < IN_RANGE) break;
+  }
+  return best;
+}
+
+/** How far `value` lies outside `[lo, hi]`, or 0 inside it. */
+function outside(value: number, [lo, hi]: readonly [number, number]): number {
+  return value < lo ? lo - value : value > hi ? value - hi : 0;
+}
+
+/** Every cell's distance from `from` through the maze, and the cell before it on the way. */
+function spread(walls: Walls, from: number): { distance: Int32Array; previous: Int32Array } {
+  const { grid, open } = walls;
+  const count = grid.cells.length;
+  const distance = new Int32Array(count).fill(-1);
+  const previous = new Int32Array(count).fill(-1);
+  const queue = new Int32Array(count);
+  distance[from] = 0;
+  queue[0] = from;
+  let tail = 1;
+  for (let head = 0; head < tail; head++) {
+    const cell = queue[head];
+    for (const e of grid.cells[cell].edges) {
+      if (!open[e]) continue;
+      const next = across(grid, e, cell);
+      if (distance[next] >= 0) continue;
+      distance[next] = distance[cell] + 1;
+      previous[next] = cell;
+      queue[tail++] = next;
+    }
+  }
+  return { distance, previous };
+}
+
+function walk(previous: Int32Array, start: number, end: number): number[] {
   const path = [end];
-  while (path[path.length - 1] !== start) path.push(previous[path[path.length - 1]]);
-  path.reverse();
+  while (path[path.length - 1] !== start) {
+    const before = previous[path[path.length - 1]];
+    if (before < 0) throw new Error(`no route from cell ${start} to cell ${end}`);
+    path.push(before);
+  }
+  return path.reverse();
+}
 
-  return { grid, open, start, end, path };
+/** The route between two cells: in a perfect maze, the only one. */
+export function routeBetween(walls: Walls, start: number, end: number): number[] {
+  return walk(spread(walls, start).previous, start, end);
+}
+
+/** The places a route changes direction, each a new tilt of the sphere. */
+export function turnsAlong(grid: Grid, path: number[]): number {
+  let turns = 0;
+  for (let i = 1; i + 1 < path.length; i++) {
+    const here = grid.cells[path[i]].center;
+    const into = tangent(sub(here, grid.cells[path[i - 1]].center), here);
+    const out = tangent(sub(grid.cells[path[i + 1]].center, here), here);
+    if (angleBetween(normalize(into), normalize(out)) > Math.PI / 4) turns++;
+  }
+  return turns;
+}
+
+/**
+ * How far round the sphere a player sees from the ball, which sits on the
+ * lower front: about the front face, 50 degrees each way.
+ */
+const SIGHT = (50 * Math.PI) / 180;
+
+/** That sight in cells of an `n` grid. */
+export function sightFor(n: number): number {
+  return Math.max(1, Math.round(SIGHT / (Math.PI / 2 / n)));
+}
+
+/**
+ * The cells rolled through by a player who heads for the hole: at every
+ * fork they try first the opening that leads nearest it, and since they can
+ * see `sight` cells ahead, they never roll into a branch seen to end short
+ * of the hole. A wrong turn counts both ways, in and back out; with none,
+ * this is the route's length less one.
+ */
+export function searchSteps(walls: Walls, start: number, end: number, sight: number): number {
+  const { grid, open } = walls;
+  const hole = grid.cells[end].center;
+  const nearness = (cell: number) => dot(grid.cells[cell].center, hole);
+  // Depth first, each cell kept with its openings still to try, the one
+  // nearest the hole last so that it comes off first.
+  const stack: { cell: number; untried: number[] }[] = [];
+  const enter = (cell: number, from: number) => {
+    const untried: number[] = [];
+    for (const e of grid.cells[cell].edges) {
+      if (!open[e]) continue;
+      const next = across(grid, e, cell);
+      if (next !== from && !visiblyEnds(walls, next, cell, end, sight)) untried.push(next);
+    }
+    untried.sort((a, b) => nearness(a) - nearness(b));
+    stack.push({ cell, untried });
+  };
+  enter(start, -1);
+  let steps = 0;
+  while (stack.length > 0) {
+    const top = stack[stack.length - 1];
+    if (top.cell === end) break;
+    const next = top.untried.pop();
+    steps++;
+    if (next === undefined) stack.pop();
+    else enter(next, top.cell);
+  }
+  return steps;
+}
+
+/** Whether the branch through `cell`, entered from `from`, ends within `sight` cells without reaching `end`. */
+function visiblyEnds(walls: Walls, cell: number, from: number, end: number, sight: number): boolean {
+  const { grid, open } = walls;
+  const stack = [cell, from, 1];
+  while (stack.length > 0) {
+    const depth = stack.pop() as number;
+    const parent = stack.pop() as number;
+    const here = stack.pop() as number;
+    if (here === end) return false;
+    for (const e of grid.cells[here].edges) {
+      if (!open[e]) continue;
+      const next = across(grid, e, here);
+      if (next === parent) continue;
+      if (depth >= sight) return false;
+      stack.push(next, here, depth + 1);
+    }
+  }
+  return true;
+}
+
+/**
+ * How much playing a maze asks, in cells: those a hole-seeking player rolls
+ * through (`searchSteps`), and one more for each turn on the route, since
+ * each takes a new tilt of the sphere. The first version's mazes, measured
+ * this way: Easy 96 (a 37-cell route), which played well; Medium 184, hard
+ * going; Hard and Expert 269 and 518, close to impossible.
+ */
+export function effort(maze: Maze): number {
+  return searchSteps(maze, maze.start, maze.end, sightFor(maze.grid.n)) + turnsAlong(maze.grid, maze.path);
 }
 
 /**
@@ -250,7 +450,7 @@ export function makeArc(from: V3, to: V3): Arc {
   };
 }
 
-export function wallArcs(maze: Maze): Arc[] {
+export function wallArcs(maze: Walls): Arc[] {
   const { grid, open } = maze;
   const walls = grid.edges.map((_, e) => e).filter((e) => !open[e]);
   const byPoint = new Map<number, number[]>();
@@ -297,7 +497,7 @@ export function wallArcs(maze: Maze): Arc[] {
 }
 
 /** The grid points any wall ends at or passes through, where a post stands. */
-export function wallPosts(maze: Maze): V3[] {
+export function wallPosts(maze: Walls): V3[] {
   const seen = new Set<number>();
   maze.grid.edges.forEach((edge, e) => {
     if (maze.open[e]) return;
@@ -317,7 +517,7 @@ export function wallPosts(maze: Maze): V3[] {
  * `wall` is a wall's half thickness and `reach` how far the shade spreads
  * from its face, both as angles.
  */
-export function occlusionMap(maze: Maze, wall: number, reach: number, width: number, height: number): Uint8Array {
+export function occlusionMap(maze: Walls, wall: number, reach: number, width: number, height: number): Uint8Array {
   const { grid, open } = maze;
   const light = new Float32Array(width * height).fill(1);
   const pad = wall + reach * 4;

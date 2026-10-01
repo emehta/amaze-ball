@@ -228,7 +228,7 @@ function facing(u: V3, toward: V3): Quat {
  */
 export function buildTrack(level: Level, startTurn: Quat): BallTrack {
   const seed = level.seed;
-  const base = generateMaze(level.n, seed);
+  const base = generateMaze(level.n, seed, level.difficulty);
   const dt = 1 / FPS;
 
   // Waiting off to the right, before its roll in, the steel ball settles.
@@ -315,7 +315,7 @@ export function buildTrack(level: Level, startTurn: Quat): BallTrack {
 
 /** How each ball is turned as it arrives: its maze's first corridor toward the viewer. */
 export function arrivalTurn(level: Level): Quat {
-  const maze = generateMaze(level.n, level.seed);
+  const maze = generateMaze(level.n, level.seed, level.difficulty);
   // Tipped a little, so the seam runs at an angle, as it would in a hand.
   const tilt = axisAngleQuat(normalize([1, 0.35, 0]), 0.35);
   return multiplyQuat(tilt, facing(maze.grid.cells[maze.start].center, [0, 0, 1]));

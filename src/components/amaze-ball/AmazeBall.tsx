@@ -8,7 +8,7 @@ import type { LevelId } from "@/components/amaze-ball/levels";
 import type { Theme } from "@/components/amaze-ball/theme";
 import { createGame } from "@/components/amaze-ball/game";
 import { isTextEntry, spacePresses } from "@/components/amaze-ball/keys";
-import { LEVELS, levelById } from "@/components/amaze-ball/levels";
+import { LEVELS, levelById, MAZES_VERSION } from "@/components/amaze-ball/levels";
 import { bestKey, formatTime, readStored, writeStored } from "@/components/amaze-ball/store";
 import { BACKDROP, systemTheme, THEME_ATTRIBUTE } from "@/components/amaze-ball/theme";
 import styles from "@/components/amaze-ball/AmazeBall.module.css";
@@ -101,7 +101,7 @@ export default function AmazeBall() {
   const bestHere = best[key];
 
   useEffect(() => {
-    writeStored({ level: levelId, seeds, best, muted, played, theme: themeChoice });
+    writeStored({ mazes: MAZES_VERSION, level: levelId, seeds, best, muted, played, theme: themeChoice });
   }, [levelId, seeds, best, muted, played, themeChoice]);
 
   // What the game tells the page, reading the page's latest state.

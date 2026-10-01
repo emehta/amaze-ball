@@ -3,7 +3,7 @@ import type { Level } from "@/components/amaze-ball/levels";
 import type { Maze } from "@/components/amaze-ball/maze";
 import type { Course } from "@/components/amaze-ball/physics";
 import type { Dimensions } from "@/components/amaze-ball/meshes";
-import { generateMaze, wallPosts } from "@/components/amaze-ball/maze";
+import { wallPosts } from "@/components/amaze-ball/maze";
 import { coreShading, SHADING_SIZE } from "@/components/amaze-ball/shading";
 import { buildCourse, radii } from "@/components/amaze-ball/physics";
 import {
@@ -67,12 +67,9 @@ export type SphereMaterials = {
 };
 
 export type SphereOptions = {
-  /** Put the start and the hole in other cells of the same maze (the project cover does). */
-  start?: number;
-  end?: number;
   /** Leave out the ring marking the start. */
   startRing?: boolean;
-  /** The core's shading, if it has been computed already (a worker does). */
+  /** The core's shading, if it has been computed already (the maze worker does). */
   occlusion?: Uint8Array;
 };
 
@@ -117,13 +114,11 @@ function paint(materials: SphereMaterials, level: Level, course: Course, occlusi
 }
 
 /**
- * Build a level's maze ball, and paint `materials` for it. The materials
- * are shared with whatever maze was built with them before, so put these
- * parts in the scene in place of that one straight away.
+ * Build a maze ball in a level's colour, and paint `materials` for it. The
+ * materials are shared with whatever maze was built with them before, so
+ * put these parts in the scene in place of that one straight away.
  */
-export function buildSphere(level: Level, seed: number, materials: SphereMaterials, options: SphereOptions = {}): SphereParts {
-  const generated = generateMaze(level.n, seed);
-  const maze: Maze = { ...generated, start: options.start ?? generated.start, end: options.end ?? generated.end };
+export function buildSphere(level: Level, maze: Maze, materials: SphereMaterials, options: SphereOptions = {}): SphereParts {
   const course = buildCourse(maze);
   const d = dimensions(course);
   const hole = toVector3(course.hole);
@@ -133,7 +128,7 @@ export function buildSphere(level: Level, seed: number, materials: SphereMateria
     return object;
   };
 
-  const occlusion = occlusionTexture(options.occlusion ?? coreShading(maze, course), SHADING_SIZE.width, SHADING_SIZE.height);
+  const occlusion = occlusionTexture(options.occlusion ?? coreShading(maze), SHADING_SIZE.width, SHADING_SIZE.height);
   paint(materials, level, course, occlusion);
 
   const core = add(new THREE.Mesh(new THREE.SphereGeometry(d.core, 192, 128), materials.core));
