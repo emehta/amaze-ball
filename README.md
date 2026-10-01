@@ -20,6 +20,13 @@ Played at [eshaanm.net/projects/amaze-ball](https://eshaanm.net/projects/amaze-b
 - **Twist** with two fingers on a phone, or drag with Shift held (or drag
   outside the sphere) on a computer.
 - **Keys:** the arrow keys turn it, Q and E twist it.
+- **Pause** with the button beside the clock, or P, Space or Escape; the
+  clock stops, nothing moves or sounds, and it picks up where it left off.
+  Switching to another tab mid-run pauses it too. **Reset** (the button
+  beside pause, or R) puts the ball back at the start and the clock to
+  nothing, so a best time is always a whole run.
+- The ball drops into the hole only with the hole turned upward, as in the
+  real toy. Roll over it with the hole facing down and it rolls on past.
 
 The line under the buttons says how to turn the ball with what this device
 has: a finger on a phone or tablet, and on a computer a drag or a
@@ -27,11 +34,6 @@ two-finger scroll, with the twist that browser allows. On a phone turned
 sideways the controls stand beside the sphere instead of under it, so the
 sphere keeps the height of the screen; the stylesheet places an empty box
 for the sphere (`.room`), and the stage fits the sphere to that box.
-- **Pause** with the button beside the clock, or P, Space or Escape; the
-  clock stops, nothing moves or sounds, and it picks up where it left off.
-  Switching to another tab mid-run pauses it too. **Reset** (the button
-  beside pause, or R) puts the ball back at the start and the clock to
-  nothing, so a best time is always a whole run.
 
 A browser starts sound only on a click, a tap or a key, never on a scroll,
 so if you only ever scroll, the game says to click once. On an iPhone the
@@ -39,8 +41,6 @@ game claims the "playback" audio session (`navigator.audioSession`, or a
 tenth of a second of silence through an `<audio>` element on iOS before
 16.4), because Web Audio otherwise plays in the "ambient" session, which the
 silent switch mutes.
-- The ball drops into the hole only with the hole turned upward, as in the
-  real toy. Roll over it with the hole facing down and it rolls on past.
 
 Four levels, after the toy's colours: Easy (red), Medium (orange), Hard
 (blue) and Expert (green). Each is one fixed maze until you ask for a new

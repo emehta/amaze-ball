@@ -205,6 +205,7 @@
   font-weight: 500;
   color: var(--ink);
   text-align: center;
+  text-wrap: balance;
   animation: amaze-ball-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
@@ -546,33 +547,43 @@
 
 /*
  * A phone turned sideways: too short for the controls under the sphere, so
- * they stand beside it, the levels in a column, and the sphere has the
- * height of the page.
+ * they stand beside it, the levels two by two, and the sphere has the
+ * height of the page. Laid out to fit a browser held sideways as short as
+ * 270px, its bars counted: the column ends 220px down, its hints by 266.
  */
 @media (orientation: landscape) and (max-height: 500px) {
   .room {
-    top: 56px;
-    bottom: max(10px, env(safe-area-inset-bottom));
+    top: 52px;
+    bottom: max(8px, env(safe-area-inset-bottom));
     right: calc(max(16px, env(safe-area-inset-right)) + 236px);
+  }
+
+  .title,
+  .time {
+    font-size: 21px;
+    line-height: 26px;
   }
 
   .bottom {
     left: auto;
     right: max(16px, env(safe-area-inset-right));
-    top: 64px;
+    top: 56px;
     bottom: auto;
-    width: 236px;
+    width: 220px;
     gap: 10px;
   }
 
   .levels {
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
     align-self: stretch;
-    border-radius: 22px;
+    border-radius: 20px;
   }
 
   .level {
-    justify-content: flex-start;
+    padding: 0 10px 0 9px;
+    gap: 6px;
+    font-size: 12.5px;
   }
 
   .howTo {

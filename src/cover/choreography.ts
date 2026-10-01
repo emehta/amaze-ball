@@ -3,11 +3,11 @@ import type { Level, LevelId } from "@/components/amaze-ball/levels";
 import type { Course, Radii } from "@/components/amaze-ball/physics";
 import type { Maze } from "@/components/amaze-ball/maze";
 import type { Frame, Moment, Move } from "@/cover/hand";
-import { generateMaze, routeBetween } from "@/components/amaze-ball/maze";
-import { buildCourse, holeFloor, nearestOnArc, radii, SHELL_RADIUS } from "@/components/amaze-ball/physics";
+import { cellAt, generateMaze, routeBetween } from "@/components/amaze-ball/maze";
+import { buildCourse, DROP_PRESS, holeFloor, nearestOnArc, radii, SHELL_RADIUS } from "@/components/amaze-ball/physics";
 import { GRAVITY, LEVELS } from "@/components/amaze-ball/levels";
 import { angleBetween, applyQuat, axisAngleQuat, cross, dot, length, multiplyQuat, normalize, normalizeQuat, scale } from "@/components/amaze-ball/vec";
-import { advance, FPS, momentAt, perform, smootherstep, turn, turnFrames } from "@/cover/hand";
+import { advance, FPS, momentAt, perform, read, smootherstep, turn, turnFrames } from "@/cover/hand";
 import { HANDS } from "@/cover/hands";
 
 /**
@@ -162,21 +162,35 @@ export function mazeWithHole(level: Level, hole: number): { maze: Maze; course: 
 /**
  * The roll in: the sphere waits off the table to the right while its steel
  * ball settles, then rolls into the middle, the ball tumbling in its
- * channels through the physics. The ball's positions on the way, and how
- * things stand as it arrives.
+ * channels through the physics. The ball's positions on the way, how things
+ * stand as it arrives, and that last frame, which begins its turn in the
+ * middle.
  */
-export function arrive(maze: Maze, course: Course, r: Radii, startTurn: Quat): { rollIn: V3[]; moment: Moment } {
+export function arrive(maze: Maze, course: Course, r: Radii, startTurn: Quat): { rollIn: V3[]; moment: Moment; arrival: Frame } {
   const waitTurn = multiplyQuat(rolled(SPACING), startTurn);
   let moment = momentAt(waitTurn, maze.grid.cells[maze.start].center, r);
   for (let k = 0; k < FPS * 3; k++) moment = advance(course, r, GRAVITY_WORLD, moment, waitTurn).moment;
   const rollIn: V3[] = [scale(moment.u, moment.radial)];
+  let arrival: Frame = { q: waitTurn, ball: rollIn[0], press: 0, dropped: false };
   for (let j = 1; j <= ROLL; j++) {
     const q = multiplyQuat(rolled(SPACING * (1 - smootherstep(j / ROLL))), startTurn);
     const next = advance(course, r, GRAVITY_WORLD, moment, q);
     moment = next.moment;
+    arrival = next.frame;
     rollIn.push(next.frame.ball);
   }
-  return { rollIn, moment };
+  return { rollIn, moment, arrival };
+}
+
+/**
+ * The first SETTLE frames in the middle: the frame the ball arrives in,
+ * then the sphere held still. The roll in shows its frames up to the one
+ * before, so no frame of the physics is skipped and none is shown twice.
+ */
+export function settle(course: Course, r: Radii, arrived: Moment, arrival: Frame): { moment: Moment; frames: Frame[] } {
+  const frames: Frame[] = [arrival];
+  const moment = turn(course, r, GRAVITY_WORLD, arrived, [1, 0, 0], 0, 1, SETTLE - 2, frames);
+  return { moment, frames };
 }
 
 /** The turn bringing the hole round to the drop pose the shortest way, or null if it is there. */
@@ -231,14 +245,48 @@ export function playDrop(course: Course, r: Radii, moment: Moment, hole: V3, sol
 export function buildTrack(level: Level, hand: Hand = HANDS[level.id]): BallTrack {
   const { maze, course, r } = mazeWithHole(level, hand.hole);
   const start = arrivalTurn(level, hand.arrival);
-  const { rollIn, moment: arrived } = arrive(maze, course, r, start);
-  const solve: Frame[] = [];
-  let moment = turn(course, r, GRAVITY_WORLD, arrived, [1, 0, 0], 0, 1, SETTLE - 1, solve);
+  const { rollIn, moment: arrived, arrival } = arrive(maze, course, r, start);
+  const settled = settle(course, r, arrived, arrival);
+  const solve = settled.frames;
+  let moment = settled.moment;
   for (const move of hand.moves) moment = perform(course, r, GRAVITY_WORLD, moment, move, solve);
   const dropAt = playDrop(course, r, moment, maze.grid.cells[maze.end].center, solve);
   if (dropAt < 0) throw new Error(`${level.id}: the ball never drops into cell ${hand.hole}`);
   if (dropAt + SINK + REST > SOLVE) throw new Error(`${level.id}: the hand takes ${dropAt + SINK + REST} frames, more than ${SOLVE}`);
   return { level, hand, maze, course, rollIn, solve, dropAt, start, end: solve[SOLVE - 1].q };
+}
+
+/** The fewest cells' width a ball must roll by itself, in view, before it drops. */
+export const NATURAL_CELLS = 3;
+/** The most of its time in the middle a ball may spend out of view before it drops. */
+export const MOST_HIDDEN = 0.1;
+/** The fewest cells along the maze from where the ball comes to rest to its hole. */
+export const HOLE_AWAY = 3;
+
+/**
+ * What is wrong with a ball's part of the film, if anything, against what
+ * the cover is for: the steel ball rolling through its maze by itself (not
+ * the maze turning under a ball held still), in view, into a dead end a few
+ * cells on, dropping in only once the hand has turned the hole up, and
+ * resting there a moment. The planner keeps only plans with none of these,
+ * and the cover's test fails on any.
+ */
+export function faults(track: BallTrack): string[] {
+  const found: string[] = [];
+  const { maze, solve, dropAt, level } = track;
+  const reading = read(solve.slice(0, dropAt + 1), TOWARD_CAMERA);
+  const cell = Math.PI / 2 / level.n;
+  if (reading.natural <= NATURAL_CELLS * cell) found.push(`rolls ${reading.natural.toFixed(2)} by itself, under ${NATURAL_CELLS} cells' width (${(NATURAL_CELLS * cell).toFixed(2)})`);
+  if (reading.hidden > dropAt * MOST_HIDDEN) found.push(`out of view for ${reading.hidden} of ${dropAt} frames`);
+  if (solve.slice(0, dropAt).some((f) => f.dropped)) found.push("drops before its hole is turned up");
+  if (!(solve[dropAt]?.press > DROP_PRESS)) found.push("drops with its hole facing down");
+  if (dropAt + SINK + REST > SOLVE) found.push(`no time left to rest in the hole (drops at ${dropAt})`);
+  const ways = maze.grid.cells[maze.end].edges.filter((e) => maze.open[e]).length;
+  if (ways !== 1) found.push(`its hole, cell ${maze.end}, is not a dead end`);
+  const from = cellAt(maze.grid, normalize(solve[0].ball));
+  const away = routeBetween(maze, from, maze.end).length - 1;
+  if (away < HOLE_AWAY) found.push(`its hole is ${away} cells on, under ${HOLE_AWAY}`);
+  return found;
 }
 
 export function buildTracks(): BallTrack[] {

@@ -245,7 +245,17 @@ export function createGame(canvas: HTMLCanvasElement, room: HTMLElement, events:
   let loading = 0;
   const load = (level: Level, seed: number) => {
     const ticket = ++loading;
-    if (parts) controls.setEnabled(false);
+    // The run on the maze being replaced ends now, not when the new maze
+    // arrives: its clock must not tick on over the new maze's 0:00.0, nor
+    // its ball drop in and count as a time on the new maze. The old maze
+    // stays on screen, still and untouchable, for the moment that takes.
+    if (parts) {
+      phase = "ready";
+      watch = STOPPED;
+      controls.setEnabled(false);
+      sound.roll(0);
+      setHint(false);
+    }
     mazes
       .get(level, seed)
       .then(({ maze, shading }) => {

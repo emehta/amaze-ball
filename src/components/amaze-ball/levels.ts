@@ -8,9 +8,10 @@ import type { Difficulty } from "@/components/amaze-ball/maze";
  * Each level is one fixed maze, the same for everyone, until a player asks
  * for a new one; `seed` is the maze it starts on. Every maze of a level,
  * new ones included, falls inside its `difficulty` (see maze.ts `effort`).
- * Each level asks about twice what the one before it does; Expert asks a
- * little more than the first version's Easy did, and well under half of
- * its Medium, which was the first level found hard going.
+ * Each level asks one and a half to two times what the one before it
+ * does; Expert asks about a fifth more than the first version's Easy did
+ * (96), and under three quarters of its Medium (184), which was the first
+ * level found hard going.
  */
 export type LevelId = "easy" | "medium" | "hard" | "expert";
 
@@ -37,7 +38,7 @@ export const LEVELS: Level[] = [
  * to the generator gives a seed a different maze: the best times and seeds
  * a browser saved belong to the mazes they were saved on, and are let go.
  */
-export const MAZES_VERSION = 2;
+export const MAZES_VERSION = 3;
 
 export function levelById(id: string): Level {
   return LEVELS.find((level) => level.id === id) ?? LEVELS[0];

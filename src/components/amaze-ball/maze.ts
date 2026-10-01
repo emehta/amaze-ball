@@ -210,8 +210,8 @@ export function growWalls(grid: Grid, random: () => number, branching = 0.2): bo
  * from trivial to that. So pairs of dead ends are measured (`effort`), and
  * the pair nearest the middle of the level's range is the maze.
  */
-export function generateMaze(n: number, seed: number, difficulty: Difficulty): Maze {
-  const grid = buildGrid(n);
+export function generateMaze(n: number, seed: number, difficulty: Difficulty, grid: Grid = buildGrid(n)): Maze {
+  if (grid.n !== n) throw new Error(`a grid of ${grid.n}, not ${n}`);
   // Now and then a maze's walls join no two dead ends the way the level
   // asks (one with few, very long corridors, say): grow it again, from a
   // seed of its own seed's, so every maze of a level is one of that level.
@@ -361,7 +361,11 @@ export function sightFor(n: number): number {
 export function searchSteps(walls: Walls, start: number, end: number, sight: number): number {
   const { grid, open } = walls;
   const hole = grid.cells[end].center;
-  const nearness = (cell: number) => dot(grid.cells[cell].center, hole);
+  // Openings that mirror each other lie exactly as near the hole, and only
+  // rounding tells them apart, and differently in different browsers (the
+  // last bit of Math.tan is not the same in V8 and JavaScriptCore): rounded
+  // off, ties go to the higher cell, so a seed is the same maze everywhere.
+  const nearness = (cell: number) => Math.round(dot(grid.cells[cell].center, hole) * 1e9);
   // Depth first, each cell kept with its openings still to try, the one
   // nearest the hole last so that it comes off first.
   const stack: { cell: number; untried: number[] }[] = [];
@@ -372,7 +376,7 @@ export function searchSteps(walls: Walls, start: number, end: number, sight: num
       const next = across(grid, e, cell);
       if (next !== from && !visiblyEnds(walls, next, cell, end, sight)) untried.push(next);
     }
-    untried.sort((a, b) => nearness(a) - nearness(b));
+    untried.sort((a, b) => nearness(a) - nearness(b) || a - b);
     stack.push({ cell, untried });
   };
   enter(start, -1);

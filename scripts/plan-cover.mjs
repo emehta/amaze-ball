@@ -26,7 +26,7 @@ const ARRIVALS = Array.from({ length: 12 }, (_, i) => i * 30).flatMap((turn) => 
 const VOCABULARY = ["tip", "turn", "twist"].flatMap((axis) => [25, 45, 65].flatMap((d) => [{ axis, degrees: d }, { axis, degrees: -d }]));
 const WIDTH = 30;
 const DEPTH = 4;
-const AWAY = 3;
+const AWAY = C.HOLE_AWAY;
 /** Frames at the end of the roll in, when the sphere is on screen, that count toward seeing the ball. */
 const SEEN_ARRIVING = 40;
 
@@ -45,7 +45,7 @@ function plan(level) {
   const finished = [];
   for (const arrival of ARRIVALS) {
     const start = C.arrivalTurn(level, arrival);
-    const { moment: arrived, rollIn } = C.arrive(base, free, r, start);
+    const { moment: arrived, rollIn, arrival: last } = C.arrive(base, free, r, start);
     // The last of the roll in is on screen too: the ball should be seen arriving.
     const arriving = rollIn.slice(-SEEN_ARRIVING).map((ball, k) => ({
       q: multiplyQuat(C.rolled(C.SPACING * (1 - C.smootherstep((C.ROLL - SEEN_ARRIVING + 1 + k) / C.ROLL))), start),
@@ -54,8 +54,7 @@ function plan(level) {
       dropped: false,
     }));
     const unseenArriving = H.read(arriving, C.TOWARD_CAMERA).hidden;
-    const settled = [];
-    const moment = H.turn(free, r, C.GRAVITY_WORLD, arrived, [1, 0, 0], 0, 1, C.SETTLE - 1, settled);
+    const { moment, frames: settled } = C.settle(free, r, arrived, last);
     const from = cellAt(base.grid, moment.u);
     let beam = [{ moment, frames: settled, moves: [] }];
     for (let depth = 0; depth < DEPTH; depth++) {
@@ -90,7 +89,8 @@ function plan(level) {
     } catch {
       continue;
     }
-    if (track.solve.slice(0, track.dropAt).some((f) => f.dropped)) continue;
+    // Held to exactly what the cover's test holds it to.
+    if (C.faults(track).length > 0) continue;
     const reading = H.read(track.solve.slice(0, track.dropAt + 1), C.TOWARD_CAMERA);
     return { ...candidate, reading, frames: track.dropAt + 1 };
   }

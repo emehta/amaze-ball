@@ -152,6 +152,46 @@ check("no level asks what the first version's Medium did, which played as hard g
   assert.ok(LEVELS[0].difficulty.effort[1] < 96 * 0.3);
 });
 
+check("a seed is the same maze in every browser: the grid's last bits change nothing", () => {
+  // Browsers round Math.tan differently in the last bit (V8 and
+  // JavaScriptCore do), which moves every cell centre by an ulp or two.
+  // Openings that mirror each other tied on those last bits, and Safari and
+  // Chrome then chose different holes for about one maze in a hundred.
+  const nudged = (n, salt) => {
+    const grid = buildGrid(n);
+    const random = seededRandom(salt);
+    const nudge = (v) => v.map((x) => x * (1 + (random() - 0.5) * 8e-16));
+    return { ...grid, points: grid.points.map(nudge), cells: grid.cells.map((c) => ({ ...c, center: nudge(c.center) })) };
+  };
+  for (const level of LEVELS) {
+    for (let seed = 0; seed < 120; seed++) {
+      const here = mazeOf(level, seed);
+      const there = generateMaze(level.n, seed, level.difficulty, nudged(level.n, seed + 1));
+      assert.deepEqual([there.start, there.end], [here.start, here.end], `${level.id}#${seed}`);
+    }
+  }
+});
+
+check("no turn on any level's grid comes near the 45 degrees turns are counted from", () => {
+  // So no rounding, in any browser, can count a turn in one and not another.
+  for (const level of LEVELS) {
+    const grid = buildGrid(level.n);
+    grid.cells.forEach((cell, id) => {
+      const near = cell.edges.map((e) => across(grid, e, id));
+      for (const a of near) {
+        for (const b of near) {
+          if (a === b) continue;
+          const angle = V.angleBetween(
+            V.normalize(V.tangent(V.sub(cell.center, grid.cells[a].center), cell.center)),
+            V.normalize(V.tangent(V.sub(grid.cells[b].center, cell.center), cell.center)),
+          );
+          assert.ok(Math.abs(angle - Math.PI / 4) > 0.1, `${level.id}: a turn of ${angle.toFixed(3)} at cell ${id}`);
+        }
+      }
+    });
+  }
+});
+
 check("the search counts every cell rolled through, wrong turns both ways", () => {
   // One face of a coarse grid as its own little maze: a route round three
   // sides of it, and off its second cell a branch that heads straight for
@@ -485,8 +525,8 @@ const THREE = await import("three");
 const { turnToStart, START_FACING } = await import("@/components/amaze-ball/start");
 
 check("a new maze faces the viewer at its start, and the ball waits there for the hand", () => {
-  // The way out of the start runs level, so gravity holds the ball against
-  // the start's own walls until the sphere is turned.
+  // The way out of the start runs off to the side and a little uphill, so
+  // gravity holds the ball in the start's lower corner until the sphere is turned.
   const fall = V.scale(V.normalize(DOWN), GRAVITY);
   for (const level of LEVELS) {
     for (const seed of [level.seed, 3, 77, 4096]) {

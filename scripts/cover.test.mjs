@@ -10,10 +10,7 @@
 import assert from "node:assert/strict";
 
 const C = await import("../src/cover/choreography.ts");
-const H = await import("../src/cover/hand.ts");
 const V = await import("@/components/amaze-ball/vec");
-const { cellAt, routeBetween } = await import("@/components/amaze-ball/maze");
-const { DROP_PRESS } = await import("@/components/amaze-ball/physics");
 const { GRAVITY } = await import("@/components/amaze-ball/levels");
 
 let failures = 0;
@@ -64,6 +61,23 @@ check("the last frame leads into the first as smoothly as any two frames", () =>
   assert.deepEqual(frames[C.FRAMES], frames[0]);
 });
 
+check("as each ball arrives, no frame of its steel ball is skipped", () => {
+  // Found in review: the roll in showed its frames up to the one before the
+  // ball arrived, and the middle began a step after it, so at every arrival,
+  // the loop's seam included, the ball moved two steps in one frame.
+  const at = (f, i) => {
+    const b = frames[((f % C.FRAMES) + C.FRAMES) % C.FRAMES][i];
+    return V.add(V.applyQuat(b.ball, b.q), [b.x, 0, 0]);
+  };
+  const stepAt = (f, i) => V.length(V.sub(at(f, i), at(f - 1, i)));
+  for (let i = 0; i < 4; i++) {
+    const arrival = i * C.BEAT;
+    const step = stepAt(arrival, i);
+    const around = Math.max(stepAt(arrival - 1, i), stepAt(arrival + 1, i));
+    assert.ok(step <= around * 1.5 + 1e-4, `ball ${i} jumps ${step.toFixed(4)} as it arrives, against ${around.toFixed(4)} either side`);
+  }
+});
+
 check("on the table the balls roll: each turns by the distance it moves over its radius", () => {
   for (let f = 1; f <= C.FRAMES; f++) {
     for (let i = 0; i < 4; i++) {
@@ -112,34 +126,23 @@ check("gravity is straight down, as the table shows", () => {
   assert.deepEqual(C.GRAVITY_WORLD, [0, -GRAVITY, 0]);
 });
 
-check("each ball rolls through its maze by itself, and in view", () => {
-  // Not the maze turning under a ball held still: the ball moving through
-  // the maze and across the picture at once, for at least three cells' width.
-  for (const track of tracks) {
-    const reading = H.read(track.solve.slice(0, track.dropAt + 1), C.TOWARD_CAMERA);
-    const cell = Math.PI / 2 / track.level.n;
-    assert.ok(reading.natural > 3 * cell, `${track.level.id}: rolls ${reading.natural.toFixed(2)} by itself, under three cells (${(3 * cell).toFixed(2)})`);
-    assert.ok(reading.hidden <= track.dropAt * 0.1, `${track.level.id}: out of view for ${reading.hidden} of ${track.dropAt} frames`);
-  }
+check("each ball rolls through its maze by itself, in view, into a dead end, and drops only once its hole is up", () => {
+  // Not the maze turning under a ball held still, which is what the first
+  // cover was. The rules are choreography.ts faults(), the same the planner
+  // keeps plans by.
+  for (const track of tracks) assert.deepEqual(C.faults(track), [], track.level.id);
 });
 
-check("each ball drops only once the hand has turned its hole up, as in the game", () => {
-  for (const track of tracks) {
-    const before = track.solve.slice(0, track.dropAt);
-    assert.ok(before.every((f) => !f.dropped), `${track.level.id}: dropped before its hole was turned up`);
-    assert.ok(track.solve[track.dropAt].press > DROP_PRESS, `${track.level.id}: dropped with its hole facing down`);
-    assert.ok(track.dropAt + C.SINK + C.REST <= C.SOLVE, `${track.level.id}: no time left to rest in the hole`);
-  }
-});
-
-check("each hole is a dead end a few cells on from where the ball came to rest", () => {
-  for (const track of tracks) {
-    const { maze } = track;
-    const ways = maze.grid.cells[maze.end].edges.filter((e) => maze.open[e]).length;
-    assert.equal(ways, 1, `${track.level.id}: the hole is not a dead end`);
-    const from = cellAt(maze.grid, V.normalize(track.solve[0].ball));
-    assert.ok(routeBetween(maze, from, maze.end).length - 1 >= 3, `${track.level.id}: the hole is under three cells on`);
-  }
+check("a ball that rolls too little, out of view, or drops early is caught", () => {
+  // The rules themselves, on a track spoiled three ways.
+  const track = tracks[0];
+  const still = { ...track, solve: track.solve.map((f) => ({ ...f, ball: track.solve[0].ball, q: track.solve[0].q })) };
+  assert.ok(C.faults(still).some((f) => /by itself/.test(f)), "a ball that never moves");
+  const away = V.scale(C.TOWARD_CAMERA, -1);
+  const hidden = { ...track, solve: track.solve.map((f) => ({ ...f, ball: V.applyQuat(V.scale(away, 0.9), V.conjugate(f.q)) })) };
+  assert.ok(C.faults(hidden).some((f) => /out of view/.test(f)), "a ball round the back");
+  const early = { ...track, solve: track.solve.map((f, i) => (i === 5 ? { ...f, dropped: true } : f)) };
+  assert.ok(C.faults(early).some((f) => /before its hole/.test(f)), "a ball that drops early");
 });
 
 check("each steel ball ends at the bottom of its own hole", () => {
