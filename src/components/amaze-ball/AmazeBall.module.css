@@ -73,6 +73,21 @@
   display: block;
 }
 
+/*
+ * The sphere's room: nothing is drawn here, the stage fits the sphere into
+ * this box. Below the header, above the level picker, the buttons, the
+ * line saying how to turn the ball and the hints over them.
+ */
+.room {
+  position: absolute;
+  top: 72px;
+  bottom: 190px;
+  left: 0;
+  right: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
 .top {
   position: absolute;
   top: max(18px, env(safe-area-inset-top));
@@ -526,6 +541,55 @@
     padding: 0 10px 0 9px;
     gap: 6px;
     font-size: 12.5px;
+  }
+}
+
+/*
+ * A phone turned sideways: too short for the controls under the sphere, so
+ * they stand beside it, the levels in a column, and the sphere has the
+ * height of the page.
+ */
+@media (orientation: landscape) and (max-height: 500px) {
+  .room {
+    top: 56px;
+    bottom: max(10px, env(safe-area-inset-bottom));
+    right: calc(max(16px, env(safe-area-inset-right)) + 236px);
+  }
+
+  .bottom {
+    left: auto;
+    right: max(16px, env(safe-area-inset-right));
+    top: 64px;
+    bottom: auto;
+    width: 236px;
+    gap: 10px;
+  }
+
+  .levels {
+    flex-direction: column;
+    align-self: stretch;
+    border-radius: 22px;
+  }
+
+  .level {
+    justify-content: flex-start;
+  }
+
+  .howTo {
+    margin: 0;
+    font-size: 12px;
+    line-height: 16px;
+  }
+
+  /* The hints go under the controls here, where there is room for them. */
+  .hintArea {
+    top: calc(100% + 10px);
+    bottom: auto;
+  }
+
+  .hint {
+    font-size: 13px;
+    line-height: 18px;
   }
 }
 

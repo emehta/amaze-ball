@@ -91,8 +91,12 @@ const HINT_DELAY = 0.7;
 const LOCK_DELAY = 1200;
 /** How long the GPU may stay taken before the player is told to reload, in ms. */
 const RESTORE_WAIT = 4000;
-export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game {
-  const stage = createStage(canvas);
+/**
+ * A game on `canvas`, which fills the page, its sphere fitted into `room`,
+ * the box the page leaves it between its controls.
+ */
+export function createGame(canvas: HTMLCanvasElement, room: HTMLElement, events: GameEvents): Game {
+  const stage = createStage(canvas, room);
   const { sphere, phone } = stage;
   const mazes = createMazeSource();
   const sound: Sound = createSound();
@@ -452,7 +456,10 @@ export function createGame(canvas: HTMLCanvasElement, events: GameEvents): Game 
   canvas.addEventListener("webglcontextlost", onContextLost);
   canvas.addEventListener("webglcontextrestored", onContextRestored);
   stage.fit();
+  // The room can change without the page doing so: a stylesheet's layout
+  // for a phone turned sideways, say.
   observer.observe(canvas);
+  observer.observe(room);
   raf = requestAnimationFrame(frame);
 
   return {

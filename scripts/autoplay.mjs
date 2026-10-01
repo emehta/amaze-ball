@@ -91,7 +91,6 @@ export function autoplay(maze, course, limit) {
   return { solved: false, reached: at, of: maze.path.length };
 }
 
-
 if (process.argv[1]?.endsWith("autoplay.mjs")) {
   const [id, seed, limit] = process.argv.slice(2);
   const level = levelById(id);

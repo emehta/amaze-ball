@@ -23,7 +23,10 @@ Played at [eshaanm.net/projects/amaze-ball](https://eshaanm.net/projects/amaze-b
 
 The line under the buttons says how to turn the ball with what this device
 has: a finger on a phone or tablet, and on a computer a drag or a
-two-finger scroll, with the twist that browser allows.
+two-finger scroll, with the twist that browser allows. On a phone turned
+sideways the controls stand beside the sphere instead of under it, so the
+sphere keeps the height of the screen; the stylesheet places an empty box
+for the sphere (`.room`), and the stage fits the sphere to that box.
 - **Pause** with the button beside the clock, or P, Space or Escape; the
   clock stops, nothing moves or sounds, and it picks up where it left off.
   Switching to another tab mid-run pauses it too. **Reset** (the button
@@ -144,7 +147,7 @@ npm run dev
 | `src/components/amaze-ball/start.ts` | How the sphere is turned as a maze begins |
 | `src/components/amaze-ball/meshes.ts` | Walls, posts and materials, built to the physics' measurements |
 | `src/components/amaze-ball/sphere.ts` | One maze ball: materials made once and repainted per maze, geometry per maze, and the shell |
-| `src/components/amaze-ball/stage.ts` | The set: renderer, studio light, camera fit, floor, the ball's reflection probe, drawing |
+| `src/components/amaze-ball/stage.ts` | The set: renderer, studio light, the sphere fitted to the page's room for it, floor, the ball's reflection probe, drawing |
 | `src/components/amaze-ball/game.ts` | A run: the fixed-step loop, phases, pause, input, sound, what the page is told |
 | `src/components/amaze-ball/maze-source.ts`, `maze-plan.ts`, `maze.worker.ts`, `shading.ts` | Mazes made in a Web Worker (grown, measured, the core's shading baked), cached and prefetched |
 | `src/components/amaze-ball/controls.ts`, `keys.ts` | Drag, trackpad, twist, throw, keys, and the line under the buttons that names them for this device; whose a key press is |

@@ -38,7 +38,6 @@ const lightOnTheServer = (): Theme => "light";
 const TOUCH = mediaStore("(pointer: coarse)");
 const noTouchOnTheServer = () => false;
 
-
 /**
  * A modal card over the game, as a native <dialog>: shown modal, so the page
  * behind it is inert and Escape cancels it, with the focus on the control
@@ -84,6 +83,7 @@ function Dialog({ label, onCancel, children }: { label: string; onCancel(): void
  */
 export default function AmazeBall() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const roomRef = useRef<HTMLDivElement | null>(null);
   const gameRef = useRef<Game | null>(null);
   const clockRef = useRef<HTMLSpanElement | null>(null);
   const levelRefs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -128,10 +128,11 @@ export default function AmazeBall() {
 
   useEffect(() => {
     const canvas = canvasRef.current;
-    if (!canvas) return;
+    const room = roomRef.current;
+    if (!canvas || !room) return;
     let game: Game;
     try {
-      game = createGame(canvas, {
+      game = createGame(canvas, room, {
         onStart() {
           setStatus("playing");
           setPlayed(true);
@@ -301,6 +302,8 @@ export default function AmazeBall() {
         aria-label={`${APP_NAME}: the ${level.name} maze, inside a clear ball. Scroll or drag to turn it, or use the arrow keys, and Q and E to twist. P pauses, R resets.`}
       />
       <p className={styles.noWebgl}>This game needs WebGL, which this browser has turned off.</p>
+      {/* Where the sphere goes, between the controls: the stage fits it to this box. */}
+      <div ref={roomRef} className={styles.room} aria-hidden="true" />
 
       <header className={styles.top}>
         <h1 className={styles.title}>{APP_NAME}</h1>

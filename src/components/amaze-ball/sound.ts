@@ -101,7 +101,6 @@ export function noiseBuffer(ctx: BufferMaker, seconds: number, random: () => num
   return buffer;
 }
 
-
 const VOLUME = 0.8;
 
 type AudioSessionNavigator = Navigator & { audioSession?: { type: string } };

@@ -24,7 +24,7 @@ export type Stage = {
   readonly materials: SphereMaterials;
   /** A touch screen: smaller maps, the reflection every other frame. */
   readonly phone: boolean;
-  /** Fit the renderer and camera to the canvas as it is now. */
+  /** Fit the renderer and camera to the canvas, and the sphere to its room, as they are now. */
   fit(): void;
   /** The sphere's centre and radius on screen, in CSS pixels. */
   onScreen(): { x: number; y: number; r: number };
@@ -40,15 +40,16 @@ export type Stage = {
 
 /** How far above the sphere's middle the camera looks from. */
 export const CAMERA_TILT = THREE.MathUtils.degToRad(12);
-/**
- * Room kept clear of the sphere for the title and clock above it, and below
- * it the level picker, the buttons, the line saying how to turn the ball
- * and the hints over them, in CSS pixels.
- */
-const CLEAR_TOP = 72;
-const CLEAR_BOTTOM = 190;
+/** The smallest room the sphere is fitted to, in CSS pixels, however little the page leaves it. */
+const MIN_ROOM = 160;
 
-export function createStage(canvas: HTMLCanvasElement): Stage {
+/**
+ * The stage draws on `canvas`, which fills the page, and fits the sphere
+ * into `room`: an empty box the page's stylesheet places between its
+ * controls, wherever the layout puts them (below the sphere, or beside it
+ * on a phone turned sideways).
+ */
+export function createStage(canvas: HTMLCanvasElement, room: HTMLElement): Stage {
   const phone = window.matchMedia("(pointer: coarse)").matches;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
   renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -132,18 +133,22 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    // The sphere between the controls, with air round it: 82% of the room,
-    // 40px clear of the sides, and never more than 600px across.
-    const room = Math.max(160, height - CLEAR_TOP - CLEAR_BOTTOM);
-    const radius = Math.min(room * 0.41, (width - 80) / 2, 300);
+    // The sphere in its room, with air round it: 82% of the room's height,
+    // 40px clear of its sides, and never more than 600px across.
+    const page = canvas.getBoundingClientRect();
+    const box = room.getBoundingClientRect();
+    const tall = Math.max(MIN_ROOM, box.height);
+    const radius = Math.min(tall * 0.41, (Math.max(MIN_ROOM, box.width) - 80) / 2, 300);
     const fovY = THREE.MathUtils.degToRad(camera.fov);
     const spread = (radius / (height / 2)) * Math.tan(fovY / 2);
     const distance = SHELL_RADIUS / Math.sin(Math.atan(spread));
     camera.position.set(0, Math.sin(CAMERA_TILT) * distance, Math.cos(CAMERA_TILT) * distance);
     camera.lookAt(0, 0, 0);
     towardCamera.copy(camera.position).normalize();
-    // Then move the picture so its middle is the middle of that space.
-    camera.setViewOffset(width, height, 0, height / 2 - (CLEAR_TOP + room / 2), width, height);
+    // Then move the picture so its middle is the middle of the room.
+    const x = box.left - page.left + box.width / 2;
+    const y = box.top - page.top + box.height / 2;
+    camera.setViewOffset(width, height, width / 2 - x, height / 2 - y, width, height);
     camera.updateProjectionMatrix();
   };
 
