@@ -42,6 +42,18 @@ export type ControlOptions = {
   onGrab(activates: boolean): void;
 };
 
+/**
+ * The line under the game's buttons saying how to turn the ball, for the
+ * hand the player has: fingers on a touch screen; on a computer, a drag or
+ * two fingers scrolling on a trackpad, and a twist as the browser allows
+ * (only Safari tells a page about a trackpad's rotation).
+ */
+export function howToTurn(touch: boolean, trackpadTwist: boolean): string {
+  if (touch) return "Drag to turn the ball. Twist two fingers to twist it.";
+  const twist = trackpadTwist ? "Twist two fingers to twist it." : "Shift and scroll to twist it.";
+  return `Drag, or scroll with two fingers, to turn the ball. ${twist}`;
+}
+
 /** Safari's trackpad and touch gesture event, which no DOM typing has. */
 type GestureEvent = Event & { rotation: number; scale: number };
 

@@ -133,6 +133,23 @@ check("wheel sizes come out in pixels, whatever unit they were sent in", () => {
   assert.deepEqual(wheelPixels({ deltaX: 1, deltaY: 1, deltaMode: 2 }, page), { x: 1000, y: 800 });
 });
 
+check("the line under the buttons names the gestures this device has, and only those", () => {
+  const { howToTurn } = await_controls;
+  const phone = howToTurn(true, true);
+  assert.match(phone, /^Drag/);
+  assert.match(phone, /Twist two fingers/);
+  assert.doesNotMatch(phone, /scroll|Shift/i, "a phone has no scroll wheel or Shift");
+  const safari = howToTurn(false, true);
+  assert.match(safari, /scroll with two fingers/);
+  assert.match(safari, /Twist two fingers/);
+  assert.doesNotMatch(safari, /Shift/);
+  const other = howToTurn(false, false);
+  assert.match(other, /scroll with two fingers/);
+  assert.match(other, /Shift and scroll/);
+  assert.doesNotMatch(other, /Twist two fingers/, "only Safari reports a trackpad twist");
+  for (const line of [phone, safari, other]) assert.doesNotMatch(line, /[\u2013\u2014]/, "no dashes");
+});
+
 if (failures) {
   console.log(`\n${failures} failed`);
   process.exit(1);

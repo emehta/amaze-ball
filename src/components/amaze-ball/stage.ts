@@ -41,11 +41,12 @@ export type Stage = {
 /** How far above the sphere's middle the camera looks from. */
 export const CAMERA_TILT = THREE.MathUtils.degToRad(12);
 /**
- * Room kept clear of the sphere for the title and clock above it and the
- * level picker and buttons below, in CSS pixels.
+ * Room kept clear of the sphere for the title and clock above it, and below
+ * it the level picker, the buttons, the line saying how to turn the ball
+ * and the hints over them, in CSS pixels.
  */
 const CLEAR_TOP = 72;
-const CLEAR_BOTTOM = 166;
+const CLEAR_BOTTOM = 190;
 
 export function createStage(canvas: HTMLCanvasElement): Stage {
   const phone = window.matchMedia("(pointer: coarse)").matches;
@@ -131,9 +132,10 @@ export function createStage(canvas: HTMLCanvasElement): Stage {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     renderer.setSize(width, height, false);
     camera.aspect = width / height;
-    // The sphere between the controls, with air round it.
+    // The sphere between the controls, with air round it: 82% of the room,
+    // 40px clear of the sides, and never more than 600px across.
     const room = Math.max(160, height - CLEAR_TOP - CLEAR_BOTTOM);
-    const radius = Math.min(room * 0.42, (width - 64) / 2, 320);
+    const radius = Math.min(room * 0.41, (width - 80) / 2, 300);
     const fovY = THREE.MathUtils.degToRad(camera.fov);
     const spread = (radius / (height / 2)) * Math.tan(fovY / 2);
     const distance = SHELL_RADIUS / Math.sin(Math.atan(spread));

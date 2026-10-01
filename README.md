@@ -20,6 +20,10 @@ Played at [eshaanm.net/projects/amaze-ball](https://eshaanm.net/projects/amaze-b
 - **Twist** with two fingers on a phone, or drag with Shift held (or drag
   outside the sphere) on a computer.
 - **Keys:** the arrow keys turn it, Q and E twist it.
+
+The line under the buttons says how to turn the ball with what this device
+has: a finger on a phone or tablet, and on a computer a drag or a
+two-finger scroll, with the twist that browser allows.
 - **Pause** with the button beside the clock, or P, Space or Escape; the
   clock stops, nothing moves or sounds, and it picks up where it left off.
   Switching to another tab mid-run pauses it too. **Reset** (the button
@@ -143,7 +147,7 @@ npm run dev
 | `src/components/amaze-ball/stage.ts` | The set: renderer, studio light, camera fit, floor, the ball's reflection probe, drawing |
 | `src/components/amaze-ball/game.ts` | A run: the fixed-step loop, phases, pause, input, sound, what the page is told |
 | `src/components/amaze-ball/maze-source.ts`, `maze-plan.ts`, `maze.worker.ts`, `shading.ts` | Mazes made in a Web Worker (grown, measured, the core's shading baked), cached and prefetched |
-| `src/components/amaze-ball/controls.ts`, `keys.ts` | Drag, trackpad, twist, throw, keys; whose a key press is |
+| `src/components/amaze-ball/controls.ts`, `keys.ts` | Drag, trackpad, twist, throw, keys, and the line under the buttons that names them for this device; whose a key press is |
 | `src/components/amaze-ball/sound.ts`, `sound-cues.ts` | The synthesised sounds; when one plays, and how loud |
 | `src/components/amaze-ball/stopwatch.ts` | The run's clock, counting only while the game is played |
 | `src/components/amaze-ball/studio.ts` | The studio the sphere is lit and reflected in |

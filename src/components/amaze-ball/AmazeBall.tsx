@@ -6,6 +6,7 @@ import { ArrowCounterClockwise, Moon, Pause, Play, Shuffle, SpeakerHigh, Speaker
 import type { Game } from "@/components/amaze-ball/game";
 import type { LevelId } from "@/components/amaze-ball/levels";
 import type { Theme } from "@/components/amaze-ball/theme";
+import { howToTurn } from "@/components/amaze-ball/controls";
 import { createGame } from "@/components/amaze-ball/game";
 import { isTextEntry, spacePresses } from "@/components/amaze-ball/keys";
 import { LEVELS, levelById, MAZES_VERSION } from "@/components/amaze-ball/levels";
@@ -17,14 +18,26 @@ export const APP_NAME = "Amaze Ball";
 
 type Status = "ready" | "playing" | "paused" | "solved";
 
-/** The system's light or dark, as a store React can read (and follow as it changes). */
-const DARK_QUERY = "(prefers-color-scheme: dark)";
-function subscribeToScheme(onChange: () => void) {
-  const query = window.matchMedia(DARK_QUERY);
-  query.addEventListener("change", onChange);
-  return () => query.removeEventListener("change", onChange);
+/** A media query as a store React can read, and follow as it changes. */
+function mediaStore(query: string) {
+  return {
+    subscribe(onChange: () => void) {
+      const list = window.matchMedia(query);
+      list.addEventListener("change", onChange);
+      return () => list.removeEventListener("change", onChange);
+    },
+    matches: () => window.matchMedia(query).matches,
+  };
 }
+
+/** The system's light or dark. */
+const SCHEME = mediaStore("(prefers-color-scheme: dark)");
 const lightOnTheServer = (): Theme => "light";
+
+/** Whether the main pointer is a finger. It can change: a tablet can gain a trackpad. */
+const TOUCH = mediaStore("(pointer: coarse)");
+const noTouchOnTheServer = () => false;
+
 
 /**
  * A modal card over the game, as a native <dialog>: shown modal, so the page
@@ -83,7 +96,7 @@ export default function AmazeBall() {
   const [muted, setMuted] = useState(initial.muted);
   const [played, setPlayed] = useState(initial.played);
   const [themeChoice, setThemeChoice] = useState<Theme | null>(initial.theme);
-  const system = useSyncExternalStore(subscribeToScheme, systemTheme, lightOnTheServer);
+  const system = useSyncExternalStore(SCHEME.subscribe, systemTheme, lightOnTheServer);
   const theme = themeChoice ?? system;
   const [status, setStatus] = useState<Status>("ready");
   const [result, setResult] = useState<{ seconds: number; record: boolean } | null>(null);
@@ -91,7 +104,7 @@ export default function AmazeBall() {
   const [holeHint, setHoleHint] = useState(false);
   const [soundLocked, setSoundLocked] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
-  const [touch] = useState(() => window.matchMedia("(pointer: coarse)").matches);
+  const touch = useSyncExternalStore(TOUCH.subscribe, TOUCH.matches, noTouchOnTheServer);
   // Safari is the one browser that reports a trackpad twist to a page.
   const [trackpadTwist] = useState(() => "GestureEvent" in window);
 
@@ -323,29 +336,17 @@ export default function AmazeBall() {
         </div>
       </header>
 
-      <div className={styles.hintArea} aria-live="polite">
-        {status === "paused" ? null : holeHint ? (
-          <p className={styles.hint}>Turn the hole upward to drop the ball in</p>
-        ) : !played && status === "ready" ? (
-          touch ? (
-            <p className={styles.hint}>
-              Drag to turn the ball, two fingers to twist
-              <span className={styles.hintSub}>Roll the steel ball from the ring to the hole</span>
-            </p>
-          ) : (
-            <p className={styles.hint}>
-              Scroll with two fingers to turn the ball, or drag it
-              <span className={styles.hintSub}>
-                {trackpadTwist ? "Twist two fingers to twist it." : "Shift and scroll to twist it."} Roll the steel ball from the ring to the hole.
-              </span>
-            </p>
-          )
-        ) : soundLocked ? (
-          <p className={styles.hint}>{touch ? "Tap once to hear it" : "Click once to hear it"}</p>
-        ) : null}
-      </div>
-
       <footer className={styles.bottom}>
+        {/* Over the buttons, whatever the moment calls for. */}
+        <div className={styles.hintArea} aria-live="polite">
+          {status === "paused" ? null : holeHint ? (
+            <p className={styles.hint}>Turn the hole upward to drop the ball in</p>
+          ) : !played && status === "ready" ? (
+            <p className={styles.hint}>Roll the steel ball from the ring into the hole</p>
+          ) : soundLocked ? (
+            <p className={styles.hint}>{touch ? "Tap once to hear it" : "Click once to hear it"}</p>
+          ) : null}
+        </div>
         <div className={styles.levels} role="radiogroup" aria-label="Level" onKeyDown={onLevelKey}>
           {LEVELS.map((l, i) => (
             <button
@@ -400,6 +401,7 @@ export default function AmazeBall() {
             </span>
           </button>
         </div>
+        <p className={styles.howTo}>{howToTurn(touch, trackpadTwist)}</p>
       </footer>
 
       {failure ? (
