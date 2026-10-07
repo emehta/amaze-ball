@@ -6,7 +6,7 @@
  *   node scripts/render-cover.mjs <master.mkv> --master [--dpr 2]
  *
  * With --master, frames are not written out: each is piped to ffmpeg,
- * scaled down to the card's 800 by 1000 with Lanczos, and kept losslessly
+ * scaled down to the card's 800 by 800 with Lanczos, and kept losslessly
  * (FFV1), since 912 PNGs at twice that size come to several gigabytes.
  *
  * Headless Chrome on the GPU (Metal on a Mac; SwiftShader managed under one
@@ -35,7 +35,7 @@ if (!master) mkdirSync(out, { recursive: true });
 const encoder = master
   ? spawn(
       "ffmpeg",
-      ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", "60", "-c:v", "png", "-i", "-", "-vf", "scale=800:1000:flags=lanczos", "-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0", out],
+      ["-y", "-loglevel", "error", "-f", "image2pipe", "-framerate", "60", "-c:v", "png", "-i", "-", "-vf", "scale=800:800:flags=lanczos", "-c:v", "ffv1", "-level", "3", "-pix_fmt", "bgr0", out],
       { stdio: ["pipe", "inherit", "inherit"] },
     )
   : null;
@@ -97,7 +97,7 @@ const send = (method, params = {}) =>
 const evaluate = async (expression) => (await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true })).result?.result?.value;
 
 await send("Page.enable");
-await send("Emulation.setDeviceMetricsOverride", { width: 800, height: 1000, deviceScaleFactor: dpr, mobile: false });
+await send("Emulation.setDeviceMetricsOverride", { width: 800, height: 800, deviceScaleFactor: dpr, mobile: false });
 await send("Page.navigate", { url: `${url}?t=${Date.now()}` });
 for (let i = 0; i < 120; i++) {
   if (await evaluate("Boolean(window.STAGE && window.STAGE.ready)")) break;

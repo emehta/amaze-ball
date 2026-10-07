@@ -19,6 +19,14 @@ export type Stage = {
   seek(frame: number): void;
 };
 
+/**
+ * How far the ball is lifted above the middle of the frame, as a share of
+ * the frame's height, to leave the table and the level's name below it; and
+ * where the studio's light is brightest, as a share of the height down.
+ */
+const LIFT = 0.1;
+const BACKDROP_LIGHT = 0.34;
+
 /** A glossy black table: the reflection, faded out toward the edges of the light. */
 const TABLE_SHADER = {
   name: "CoverTable",
@@ -39,32 +47,40 @@ const TABLE_SHADER = {
       gl_Position = projectionMatrix * viewMatrix * world;
     }`,
   fragmentShader: /* glsl */ `
+    #define NEAR_FADE_START 0.5
+    #define NEAR_FADE_END 2.7
     uniform sampler2D tDiffuse;
     uniform float strength;
     varying vec4 vUv;
     varying vec3 vWorld;
     void main() {
       vec3 reflected = texture2DProj(tDiffuse, vUv).rgb;
-      // Brightest under the lights, gone by the edges of the frame.
+      // Brightest under the lights, gone by the edges of the frame; and,
+      // as on a polished table rather than a mirror, fading with distance
+      // toward the viewer, so the reflection ends above the level's name.
       float fade = 1.0 - smoothstep(0.6, 3.4, length(vWorld.xz));
+      fade *= 1.0 - smoothstep(NEAR_FADE_START, NEAR_FADE_END, vWorld.z);
       gl_FragColor = vec4(reflected * strength * fade, 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,
 };
 
-function backdrop(): THREE.CanvasTexture {
+/** The studio behind the table, drawn in the frame's own shape so its light stays round. */
+function backdrop(aspect: number): THREE.CanvasTexture {
   const canvas = document.createElement("canvas");
-  canvas.width = 400;
-  canvas.height = 500;
+  const w = 400;
+  const h = Math.round(w / aspect);
+  canvas.width = w;
+  canvas.height = h;
   const g = canvas.getContext("2d");
   if (g) {
-    const gradient = g.createRadialGradient(200, 190, 0, 200, 230, 420);
+    const gradient = g.createRadialGradient(w / 2, h * BACKDROP_LIGHT, 0, w / 2, h * BACKDROP_LIGHT + w * 0.1, w * 1.05);
     gradient.addColorStop(0, "#26262b");
     gradient.addColorStop(0.45, "#141417");
     gradient.addColorStop(1, "#060607");
     g.fillStyle = gradient;
-    g.fillRect(0, 0, 400, 500);
+    g.fillRect(0, 0, w, h);
   }
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace;
@@ -110,7 +126,7 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]): S
   renderer.shadowMap.autoUpdate = false;
 
   const scene = new THREE.Scene();
-  scene.background = backdrop();
+  scene.background = backdrop(canvas.clientWidth / canvas.clientHeight);
   const dark = studioEnvironment(renderer, true);
   const light = studioEnvironment(renderer, false);
   scene.environment = dark.texture;
@@ -126,7 +142,7 @@ export function createStage(canvas: HTMLCanvasElement, labels: HTMLElement[]): S
   camera.position.set(0, Math.sin(tilt) * distance, Math.cos(tilt) * distance);
   camera.lookAt(0, 0, 0);
   // Lift the ball above the middle of the frame, for the table and its name below.
-  camera.setViewOffset(canvas.clientWidth, canvas.clientHeight, 0, canvas.clientHeight * 0.06, canvas.clientWidth, canvas.clientHeight);
+  camera.setViewOffset(canvas.clientWidth, canvas.clientHeight, 0, canvas.clientHeight * LIFT, canvas.clientWidth, canvas.clientHeight);
   camera.updateProjectionMatrix();
   camera.layers.enable(1);
   camera.layers.enable(3);

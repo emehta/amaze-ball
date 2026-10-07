@@ -3,7 +3,7 @@
 #
 #   scripts/encode-cover.sh <master.mkv> <out-dir>
 #
-# 800x1000 H.264 from the lossless master (scripts/render-cover.mjs
+# 800x800 H.264 from the lossless master (scripts/render-cover.mjs
 # --master), converted and tagged BT.709 throughout (Chrome decodes an
 # untagged clip of this size as BT.709, so a BT.601 conversion shifts every
 # colour), one keyframe for the whole loop and its last second encoded at
